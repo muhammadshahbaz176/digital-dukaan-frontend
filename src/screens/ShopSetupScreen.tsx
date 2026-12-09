@@ -1,0 +1,346 @@
+import React, { useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { ScreenContainer } from '../components/layout/ScreenContainer';
+import { AppButton, AppCard, AppInput, AppText } from '../components/ui';
+import { useTheme } from '../theme';
+
+interface CategoryOption {
+  id: string;
+  label: string;
+  subtitle: string;
+  icon: string;
+  enabledFields: string;
+}
+
+const CATEGORIES: CategoryOption[] = [
+  {
+    id: 'grocery',
+    label: 'Grocery / Kiryana',
+    subtitle: 'Weight, expiry, batch',
+    icon: '🧺',
+    enabledFields: 'Weight (kg/g), Units, Expiry Date, Batch #',
+  },
+  {
+    id: 'clothing',
+    label: 'Garments',
+    subtitle: 'Size, color, variants',
+    icon: '👕',
+    enabledFields: 'Size, Color, Variants, Season, Brand',
+  },
+  {
+    id: 'mobile',
+    label: 'Mobile & Tech',
+    subtitle: 'IMEI, serial, warranty',
+    icon: '📱',
+    enabledFields: 'IMEI / Serial #, Warranty, Model, Color',
+  },
+  {
+    id: 'hardware',
+    label: 'Hardware',
+    subtitle: 'Units, bulk, lengths',
+    icon: '🛠',
+    enabledFields: 'Units, Bulk Pack, Dimensions, Brand',
+  },
+  {
+    id: 'cosmetics',
+    label: 'Cosmetics',
+    subtitle: 'Shades, expiry, brand',
+    icon: '✨',
+    enabledFields: 'Shade / Variant, Expiry Date, Brand',
+  },
+  {
+    id: 'general',
+    label: 'General Retail',
+    subtitle: 'Flexible retail setup',
+    icon: '🏪',
+    enabledFields: 'SKU, Barcode, Units, Cost & Selling Price',
+  },
+];
+
+export interface ShopSetupScreenProps {
+  onBack?: () => void;
+  onSkip?: () => void;
+  onContinue?: (data: { shopName: string; branchName: string; category: string }) => void;
+}
+
+export function ShopSetupScreen({ onBack, onSkip, onContinue }: ShopSetupScreenProps) {
+  const { colors, radius, spacing } = useTheme();
+  const [shopName, setShopName] = useState('Al-Madina Kiryana');
+  const [branchName, setBranchName] = useState('Saddar Main');
+  const [selectedCategory, setSelectedCategory] = useState<string>('grocery');
+
+  const activeCategory =
+    CATEGORIES.find((c) => c.id === selectedCategory) ?? CATEGORIES[0]!;
+
+  return (
+    <ScreenContainer scrollable>
+      {/* Top Stepper Header */}
+      <View style={styles.topNav}>
+        <Pressable
+          onPress={onBack}
+          accessibilityRole="button"
+          style={[styles.navBtn, { minWidth: spacing.touchMin, minHeight: spacing.touchMin }]}
+        >
+          <AppText variant="headlineMd" color="primary">
+            ←
+          </AppText>
+        </Pressable>
+
+        <View style={styles.stepTitleWrap}>
+          <AppText variant="labelSm" color="secondary">
+            Step 2 of 4
+          </AppText>
+          <AppText variant="titleMd" color="primary">
+            Shop & Category Setup
+          </AppText>
+        </View>
+
+        <Pressable
+          onPress={onSkip}
+          accessibilityRole="button"
+          style={[styles.navBtn, { minWidth: spacing.touchMin, minHeight: spacing.touchMin }]}
+        >
+          <AppText variant="labelLg" color="secondary">
+            Skip
+          </AppText>
+        </Pressable>
+      </View>
+
+      {/* 4-segment progress bar */}
+      <View style={[styles.progressRow, { marginBottom: spacing.gutterLg }]}>
+        {[1, 2, 3, 4].map((step) => (
+          <View
+            key={step}
+            style={[
+              styles.progressSegment,
+              {
+                backgroundColor: step <= 2 ? colors.primary : colors.border,
+                borderRadius: radius.full,
+              },
+            ]}
+          />
+        ))}
+      </View>
+
+      <AppText variant="headlineMd" color="primary">
+        Name your first shop
+      </AppText>
+      <AppText
+        variant="bodyMd"
+        color="secondary"
+        style={{ marginTop: 4, marginBottom: spacing.gutterMd }}
+      >
+        You can add more branches and warehouses anytime.
+      </AppText>
+
+      <AppInput
+        label="Shop name"
+        value={shopName}
+        onChangeText={setShopName}
+        placeholder="e.g. Al-Madina Kiryana"
+      />
+
+      <View style={[styles.twoColRow, { marginTop: spacing.gutterMd }]}>
+        <View style={styles.flex1}>
+          <AppInput
+            label="Branch"
+            value={branchName}
+            onChangeText={setBranchName}
+            placeholder="Main Branch"
+          />
+        </View>
+
+        <View style={styles.flex1}>
+          <AppText
+            variant="labelLg"
+            color="primary"
+            style={{ marginBottom: spacing.gutterXs + 2 }}
+          >
+            Currency
+          </AppText>
+          <View
+            style={[
+              styles.currencyPill,
+              {
+                backgroundColor: colors.surfaceContainerHigh,
+                borderColor: colors.border,
+                borderRadius: radius.default,
+                minHeight: spacing.touchMin,
+              },
+            ]}
+          >
+            <AppText variant="titleMd" color="brand">
+              PKR (Rs.)
+            </AppText>
+          </View>
+        </View>
+      </View>
+
+      {/* Category Selection Grid */}
+      <AppText
+        variant="titleLg"
+        color="primary"
+        style={{ marginTop: spacing.gutterLg }}
+      >
+        What do you sell?
+      </AppText>
+      <AppText
+        variant="bodyMd"
+        color="secondary"
+        style={{ marginTop: 2, marginBottom: spacing.gutterMd }}
+      >
+        Select your primary category to configure product fields automatically.
+      </AppText>
+
+      <View style={styles.grid}>
+        {CATEGORIES.map((cat) => {
+          const isSelected = cat.id === selectedCategory;
+          return (
+            <Pressable
+              key={cat.id}
+              onPress={() => setSelectedCategory(cat.id)}
+              accessibilityRole="button"
+              style={[
+                styles.gridItem,
+                {
+                  backgroundColor: colors.surfaceContainer,
+                  borderRadius: radius.md,
+                  borderWidth: isSelected ? 1.5 : 1,
+                  borderColor: isSelected ? colors.primary : colors.border,
+                  padding: spacing.gutterMd - 2,
+                },
+              ]}
+            >
+              <View style={styles.catTopRow}>
+                <View
+                  style={[
+                    styles.catIconBox,
+                    {
+                      backgroundColor: colors.surfaceContainerHigh,
+                      borderRadius: radius.default,
+                    },
+                  ]}
+                >
+                  <AppText variant="titleMd">{cat.icon}</AppText>
+                </View>
+
+                {isSelected ? (
+                  <View
+                    style={[
+                      styles.checkCircle,
+                      { backgroundColor: colors.primary, borderRadius: radius.full },
+                    ]}
+                  >
+                    <AppText variant="labelSm" style={{ color: colors.onPrimary }}>
+                      ✓
+                    </AppText>
+                  </View>
+                ) : null}
+              </View>
+
+              <AppText
+                variant="labelLg"
+                color="primary"
+                style={{ marginTop: spacing.gutterSm + 2 }}
+              >
+                {cat.label}
+              </AppText>
+              <AppText variant="labelSm" color="secondary" style={{ marginTop: 2 }}>
+                {cat.subtitle}
+              </AppText>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* Enabled product fields preview */}
+      <AppCard
+        variant="filled"
+        padding={spacing.gutterMd - 2}
+        style={{ marginTop: spacing.gutterMd }}
+      >
+        <AppText variant="labelLg" color="primary">
+          Enabled product fields
+        </AppText>
+        <AppText variant="bodyMd" color="secondary" style={{ marginTop: 2 }}>
+          {activeCategory.enabledFields}
+        </AppText>
+      </AppCard>
+
+      <AppButton
+        label="Continue to Import & Barcode →"
+        variant="primary"
+        fullWidth
+        onPress={() =>
+          onContinue?.({
+            shopName,
+            branchName,
+            category: selectedCategory,
+          })
+        }
+        style={{ marginTop: spacing.gutterLg }}
+      />
+    </ScreenContainer>
+  );
+}
+
+const styles = StyleSheet.create({
+  topNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  navBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepTitleWrap: {
+    alignItems: 'center',
+  },
+  progressRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  progressSegment: {
+    flex: 1,
+    height: 4,
+  },
+  twoColRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  flex1: {
+    flex: 1,
+  },
+  currencyPill: {
+    borderWidth: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  gridItem: {
+    width: '48%',
+  },
+  catTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  catIconBox: {
+    width: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkCircle: {
+    width: 22,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

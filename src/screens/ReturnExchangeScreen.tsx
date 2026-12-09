@@ -1,0 +1,248 @@
+import React, { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppBadge, AppButton, AppCard, AppInput, AppText } from '../components/ui';
+import { useTheme } from '../theme';
+import { formatPKR } from '../utils/formatters';
+
+const INVOICE_ITEMS = [
+  { id: '1', name: 'Tapal Danedar 900g', boughtQty: 2, unitPrice: 1450 },
+  { id: '2', name: 'Dalda Cooking Oil 5L', boughtQty: 1, unitPrice: 2750 },
+];
+
+export interface ReturnExchangeScreenProps {
+  invoiceNumber?: string;
+  onBack?: () => void;
+  onConfirmReturn?: () => void;
+}
+
+export function ReturnExchangeScreen({
+  invoiceNumber = 'INV-1042',
+  onBack,
+  onConfirmReturn,
+}: ReturnExchangeScreenProps) {
+  const insets = useSafeAreaInsets();
+  const { colors, isDark, radius, spacing } = useTheme();
+  const [returnQty, setReturnQty] = useState<Record<string, number>>({ '1': 1, '2': 0 });
+  const [refundMethod, setRefundMethod] = useState<'Cash refund' | 'Adjust in Khata'>(
+    'Cash refund',
+  );
+  const [reason, setReason] = useState('Damaged outer pack');
+
+  const refundAmount = useMemo(() => {
+    return INVOICE_ITEMS.reduce((sum, item) => {
+      const qty = returnQty[item.id] ?? 0;
+      return sum + qty * item.unitPrice;
+    }, 0);
+  }, [returnQty]);
+
+  const cycleQty = (id: string, maxQty: number) => {
+    setReturnQty((prev) => {
+      const current = prev[id] ?? 0;
+      const next = current >= maxQty ? 0 : current + 1;
+      return { ...prev, [id]: next };
+    });
+  };
+
+  return (
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
+
+      <View
+        style={[
+          styles.header,
+          {
+            paddingTop: insets.top + 8,
+            paddingHorizontal: spacing.pageMargin,
+            paddingBottom: 12,
+            backgroundColor: colors.surfaceContainer,
+            borderBottomColor: colors.border,
+          },
+        ]}
+      >
+        <Pressable
+          onPress={onBack}
+          accessibilityRole="button"
+          style={[styles.backBtn, { minWidth: spacing.touchMin, minHeight: spacing.touchMin }]}
+        >
+          <AppText variant="headlineMd" color="primary">
+            ←
+          </AppText>
+        </Pressable>
+
+        <View style={styles.flex1}>
+          <AppText variant="titleLg" color="primary">
+            Return & Exchange
+          </AppText>
+          <AppText variant="labelSm" color="secondary">
+            From Invoice #{invoiceNumber}
+          </AppText>
+        </View>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={{
+          paddingHorizontal: spacing.pageMargin,
+          paddingTop: spacing.gutterMd,
+          paddingBottom: spacing.gutterLg,
+          gap: spacing.gutterMd,
+        }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <AppText variant="titleMd" color="primary">
+          Select items to return
+        </AppText>
+
+        <AppCard variant="outlined" padding={0}>
+          {INVOICE_ITEMS.map((item, idx) => {
+            const qty = returnQty[item.id] ?? 0;
+            return (
+              <Pressable
+                key={item.id}
+                onPress={() => cycleQty(item.id, item.boughtQty)}
+                style={[
+                  styles.itemRow,
+                  {
+                    borderBottomWidth: idx < INVOICE_ITEMS.length - 1 ? 1 : 0,
+                    borderBottomColor: colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.flex1}>
+                  <AppText variant="titleMd" color="primary">
+                    {item.name}
+                  </AppText>
+                  <AppText variant="labelSm" color="secondary" tabularNums style={{ marginTop: 2 }}>
+                    Bought: {item.boughtQty} × {formatPKR(item.unitPrice)}
+                  </AppText>
+                </View>
+
+                <AppBadge
+                  variant={qty > 0 ? 'udhaar' : 'neutral'}
+                  label={`Return ${qty}`}
+                />
+              </Pressable>
+            );
+          })}
+        </AppCard>
+
+        <AppCard variant="outlined">
+          <AppText variant="titleMd" color="primary">
+            Refund method
+          </AppText>
+
+          <View style={[styles.methodRow, { marginTop: spacing.gutterMd - 4 }]}>
+            {(['Cash refund', 'Adjust in Khata'] as const).map((method) => {
+              const active = refundMethod === method;
+              return (
+                <Pressable
+                  key={method}
+                  onPress={() => setRefundMethod(method)}
+                  style={[
+                    styles.methodBtn,
+                    {
+                      backgroundColor: active
+                        ? colors.primaryContainer
+                        : colors.surface,
+                      borderColor: active ? colors.primary : colors.border,
+                      borderRadius: radius.default,
+                      minHeight: spacing.touchMin,
+                    },
+                  ]}
+                >
+                  <AppText
+                    variant="labelMd"
+                    style={{
+                      color: active ? colors.onPrimaryContainer : colors.textPrimary,
+                    }}
+                  >
+                    {method}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <AppInput
+            label="Reason (Optional)"
+            value={reason}
+            onChangeText={setReason}
+            placeholder="e.g. Damaged outer pack"
+            containerStyle={{ marginTop: spacing.gutterMd }}
+          />
+        </AppCard>
+      </ScrollView>
+
+      {/* Bottom Confirm Return Bar */}
+      <View
+        style={[
+          styles.bottomBar,
+          {
+            paddingBottom: Math.max(insets.bottom, 12),
+            paddingHorizontal: spacing.pageMargin,
+            backgroundColor: colors.surfaceContainer,
+            borderTopColor: colors.border,
+          },
+        ]}
+      >
+        <View>
+          <AppText variant="labelSm" color="secondary">
+            Refund amount
+          </AppText>
+          <AppText variant="headlineMd" color="error" tabularNums>
+            {formatPKR(refundAmount)}
+          </AppText>
+        </View>
+        <AppButton
+          label="Confirm return"
+          variant="destructive"
+          disabled={refundAmount === 0}
+          onPress={onConfirmReturn}
+        />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  flex1: {
+    flex: 1,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderBottomWidth: 1,
+    gap: 8,
+  },
+  backBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  itemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 14,
+  },
+  methodRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  methodBtn: {
+    flex: 1,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottomBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    paddingTop: 12,
+  },
+});
