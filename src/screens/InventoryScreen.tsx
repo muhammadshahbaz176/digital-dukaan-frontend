@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
+  RefreshControl,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -10,6 +11,8 @@ import {
 import { BottomTabBar, type MainTab } from '../components/layout/BottomTabBar';
 import { ShopTopBar } from '../components/layout/ShopTopBar';
 import { AppBadge, AppButton, AppCard, AppText } from '../components/ui';
+import { useOptionalAuth } from '../context/AuthContext';
+import { catalogService } from '../services';
 import { palette, useTheme } from '../theme';
 import { formatPKR } from '../utils/formatters';
 
@@ -85,11 +88,62 @@ export function InventoryScreen({
   onOpenImport,
 }: InventoryScreenProps) {
   const { colors, isDark, radius, spacing } = useTheme();
+  const auth = useOptionalAuth();
+  const [liveItems, setLiveItems] = useState<InventoryProduct[]>(INVENTORY_ITEMS);
+  const [costValue, setCostValue] = useState(642800);
+  const [retailValue, setRetailValue] = useState(785400);
+  const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'low' | 'expiring'>('all');
 
+  const loadInventory = useCallback(async () => {
+    if (!auth?.isAuthenticated) return;
+    try {
+      const res = await catalogService.listInventory(1, 50);
+      if (res.items.length > 0) {
+        let costSum = 0;
+        let retailSum = 0;
+        setLiveItems(
+          res.items.map((item) => {
+            const qty = Number(item.quantityOnHand);
+            const threshold = Number(item.lowStockThreshold);
+            const avgCost = Number(item.averageCost);
+            const sell = Number(item.sellingPrice);
+            costSum += qty * avgCost;
+            retailSum += qty * sell;
+            const isLow = qty <= threshold;
+            return {
+              id: item.variantId,
+              name: item.productName,
+              skuMeta: `${item.sku ?? 'SKU'} • ${item.variantName}`,
+              price: sell,
+              icon: '📦',
+              statusVariant: isLow ? 'partial' : 'paid',
+              statusLabel: `${qty} in stock`,
+              filterKey: isLow ? 'low' : 'healthy',
+            };
+          }),
+        );
+        setCostValue(Math.round(costSum));
+        setRetailValue(Math.round(retailSum));
+      }
+    } catch {
+      // Keep fallback data if offline
+    }
+  }, [auth?.isAuthenticated]);
+
+  useEffect(() => {
+    void loadInventory();
+  }, [loadInventory]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await loadInventory();
+    setRefreshing(false);
+  };
+
   const items = useMemo(() => {
-    return INVENTORY_ITEMS.filter((item) => {
+    return liveItems.filter((item) => {
       const matchesFilter =
         filter === 'all' || item.filterKey === filter;
       const matchesSearch =
@@ -98,7 +152,7 @@ export function InventoryScreen({
         item.skuMeta.toLowerCase().includes(search.trim().toLowerCase());
       return matchesFilter && matchesSearch;
     });
-  }, [filter, search]);
+  }, [filter, liveItems, search]);
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -106,6 +160,9 @@ export function InventoryScreen({
       <ShopTopBar shopName={shopName} branchName={branchName} />
 
       <ScrollView
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => { void onRefresh(); }} />
+        }
         contentContainerStyle={{
           paddingHorizontal: spacing.pageMargin,
           paddingTop: spacing.gutterMd,
@@ -137,10 +194,10 @@ export function InventoryScreen({
               Stock value (Cost)
             </AppText>
             <AppText variant="titleLg" color="primary" tabularNums style={styles.valText}>
-              {formatPKR(642800)}
+              {formatPKR(costValue)}
             </AppText>
             <AppText variant="labelSm" color="brand" tabularNums>
-              Est. Retail: {formatPKR(785400)}
+              Est. Retail: {formatPKR(retailValue)}
             </AppText>
           </AppCard>
 

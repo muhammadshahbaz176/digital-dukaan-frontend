@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppBadge, AppCard, AppText } from '../components/ui';
+import { useOptionalAuth } from '../context/AuthContext';
+import { reportsService } from '../services';
 import { palette, useTheme } from '../theme';
 import { formatPKR } from '../utils/formatters';
 
@@ -25,7 +27,31 @@ export interface BusinessReportsScreenProps {
 export function BusinessReportsScreen({ onBack }: BusinessReportsScreenProps) {
   const insets = useSafeAreaInsets();
   const { colors, isDark, radius, spacing } = useTheme();
+  const auth = useOptionalAuth();
   const [period, setPeriod] = useState<(typeof PERIODS)[number]>('This Week');
+  const [profitSummary, setProfitSummary] = useState({
+    netProfit: 42900,
+    revenue: 294500,
+    grossProfit: 57100,
+    expenses: 14200,
+  });
+
+  useEffect(() => {
+    if (!auth?.isAuthenticated) return;
+    void reportsService
+      .getProfit()
+      .then((res) => {
+        setProfitSummary({
+          netProfit: Number(res.netProfit),
+          revenue: Number(res.revenue),
+          grossProfit: Number(res.grossProfit),
+          expenses: Number(res.operatingExpenses),
+        });
+      })
+      .catch(() => {
+        // Keep preview numbers if offline
+      });
+  }, [auth?.isAuthenticated]);
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -134,7 +160,7 @@ export function BusinessReportsScreen({ onBack }: BusinessReportsScreenProps) {
             tabularNums
             style={{ marginVertical: spacing.gutterXs }}
           >
-            {formatPKR(42900)}
+            {formatPKR(profitSummary.netProfit)}
           </AppText>
 
           <View style={styles.breakdownRow}>
@@ -143,7 +169,7 @@ export function BusinessReportsScreen({ onBack }: BusinessReportsScreenProps) {
                 Gross Sales
               </AppText>
               <AppText variant="labelLg" color="primary" tabularNums>
-                {formatPKR(294500)}
+                {formatPKR(profitSummary.revenue)}
               </AppText>
             </View>
             <View style={styles.flex1}>
@@ -151,7 +177,7 @@ export function BusinessReportsScreen({ onBack }: BusinessReportsScreenProps) {
                 Gross Profit
               </AppText>
               <AppText variant="labelLg" color="primary" tabularNums>
-                {formatPKR(57100)}
+                {formatPKR(profitSummary.grossProfit)}
               </AppText>
             </View>
             <View style={styles.flex1}>
@@ -159,7 +185,7 @@ export function BusinessReportsScreen({ onBack }: BusinessReportsScreenProps) {
                 Expenses
               </AppText>
               <AppText variant="labelLg" color="error" tabularNums>
-                {formatPKR(14200)}
+                {formatPKR(profitSummary.expenses)}
               </AppText>
             </View>
           </View>

@@ -13,7 +13,7 @@ import { palette, useTheme } from '../theme';
 
 export interface WelcomeScreenProps {
   onContinueOtp?: (phone: string) => void;
-  onSignInPassword?: (identifier: string, password: string) => void;
+  onSignInPassword?: (identifier: string, password: string) => Promise<void> | void;
   onCreateShop?: () => void;
 }
 
@@ -29,12 +29,26 @@ export function WelcomeScreen({
   const [phone, setPhone] = useState('300 4128950');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handlePrimarySubmit = () => {
+  const handlePrimarySubmit = async () => {
+    setErrorMsg(null);
     if (authMode === 'otp') {
       onContinueOtp?.(`+92${phone.replace(/\s+/g, '')}`);
-    } else {
-      onSignInPassword?.(identifier, password);
+      return;
+    }
+    if (!identifier.trim() || !password) {
+      setErrorMsg('Please enter both email/phone and password');
+      return;
+    }
+    try {
+      setLoading(true);
+      await onSignInPassword?.(identifier.trim(), password);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Sign in failed');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -166,13 +180,26 @@ export function WelcomeScreen({
               </View>
             )}
 
+            {errorMsg ? (
+              <AppText
+                variant="labelMd"
+                color="error"
+                style={{ marginTop: spacing.gutterSm }}
+              >
+                {errorMsg}
+              </AppText>
+            ) : null}
+
             <AppButton
               label={
                 authMode === 'otp' ? 'Continue with phone OTP →' : 'Sign in →'
               }
               variant="primary"
               fullWidth
-              onPress={handlePrimarySubmit}
+              loading={loading}
+              onPress={() => {
+                void handlePrimarySubmit();
+              }}
               style={{ marginTop: spacing.gutterMd }}
             />
 

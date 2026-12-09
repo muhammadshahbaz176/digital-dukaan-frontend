@@ -1,9 +1,11 @@
-import React from 'react';
-import { Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Modal, Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppBadge, AppButton, AppCard, AppText } from '../components/ui';
+import { AppBadge, AppButton, AppCard, AppInput, AppText } from '../components/ui';
+import { useOptionalAuth } from '../context/AuthContext';
+import { financeService } from '../services';
 import { palette, useTheme } from '../theme';
-import { formatPKR } from '../utils/formatters';
+import { formatDisplayDate, formatPKR } from '../utils/formatters';
 
 const ENTRIES = [
   {
@@ -39,6 +41,57 @@ export interface CashbookExpensesScreenProps {
 export function CashbookExpensesScreen({ onBack }: CashbookExpensesScreenProps) {
   const insets = useSafeAreaInsets();
   const { colors, isDark, radius, spacing } = useTheme();
+  const auth = useOptionalAuth();
+  const [entries, setEntries] = useState(ENTRIES);
+  const [expenseModal, setExpenseModal] = useState(false);
+  const [expTitle, setExpTitle] = useState('');
+  const [expAmount, setExpAmount] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const loadExpenses = useCallback(async () => {
+    if (!auth?.isAuthenticated) return;
+    try {
+      const res = await financeService.listExpenses(1, 30);
+      if (res.items.length > 0) {
+        setEntries(
+          res.items.map((e) => ({
+            id: e.id,
+            title: e.title,
+            meta: `${e.paymentMethod} • ${formatDisplayDate(e.expenseDate)}`,
+            amount: -Number(e.amount),
+          })),
+        );
+      }
+    } catch {
+      // Keep fallback data if offline
+    }
+  }, [auth?.isAuthenticated]);
+
+  useEffect(() => {
+    void loadExpenses();
+  }, [loadExpenses]);
+
+  const handleAddExpense = async () => {
+    const amt = Number(expAmount);
+    if (!expTitle.trim() || !Number.isFinite(amt) || amt <= 0) return;
+    try {
+      setSaving(true);
+      if (auth?.isAuthenticated) {
+        await financeService.createExpense({ title: expTitle.trim(), amount: amt });
+        await loadExpenses();
+      } else {
+        setEntries((prev) => [
+          { id: String(Date.now()), title: expTitle.trim(), meta: 'Today', amount: -amt },
+          ...prev,
+        ]);
+      }
+      setExpTitle('');
+      setExpAmount('');
+      setExpenseModal(false);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -147,7 +200,12 @@ export function CashbookExpensesScreen({ onBack }: CashbookExpensesScreenProps) 
         {/* Action Row */}
         <View style={[styles.actionRow, { marginTop: spacing.gutterMd }]}>
           <AppButton label="+  Cash In" variant="primary" style={styles.flex1} />
-          <AppButton label="−  Add expense" variant="secondary" style={styles.flex1} />
+          <AppButton
+            label="−  Add expense"
+            variant="secondary"
+            onPress={() => setExpenseModal(true)}
+            style={styles.flex1}
+          />
         </View>
 
         {/* Entries List */}
@@ -161,12 +219,12 @@ export function CashbookExpensesScreen({ onBack }: CashbookExpensesScreenProps) 
             Today's entries
           </AppText>
           <AppText variant="labelMd" color="secondary">
-            4 entries
+            {entries.length} entries
           </AppText>
         </View>
 
         <AppCard variant="outlined" padding={0}>
-          {ENTRIES.map((item, idx) => {
+          {entries.map((item, idx) => {
             const isPositive = item.amount >= 0;
             return (
               <View
@@ -174,7 +232,7 @@ export function CashbookExpensesScreen({ onBack }: CashbookExpensesScreenProps) 
                 style={[
                   styles.entryRow,
                   {
-                    borderBottomWidth: idx < ENTRIES.length - 1 ? 1 : 0,
+                    borderBottomWidth: idx < entries.length - 1 ? 1 : 0,
                     borderBottomColor: colors.border,
                   },
                 ]}
@@ -201,6 +259,48 @@ export function CashbookExpensesScreen({ onBack }: CashbookExpensesScreenProps) 
           })}
         </AppCard>
       </ScrollView>
+
+      <Modal visible={expenseModal} transparent animationType="slide">
+        <View style={styles.modalBackdrop}>
+          <AppCard variant="elevated">
+            <AppText variant="titleLg" color="primary">
+              Add shop expense
+            </AppText>
+            <AppInput
+              label="Expense title"
+              value={expTitle}
+              onChangeText={setExpTitle}
+              placeholder="e.g. Electricity Bill"
+              containerStyle={{ marginTop: 12 }}
+            />
+            <AppInput
+              label="Amount (PKR)"
+              value={expAmount}
+              onChangeText={setExpAmount}
+              keyboardType="numeric"
+              placeholder="e.g. 3800"
+              containerStyle={{ marginTop: 12 }}
+            />
+            <View style={[styles.modalBtns, { marginTop: 16 }]}>
+              <AppButton
+                label="Cancel"
+                variant="secondary"
+                onPress={() => setExpenseModal(false)}
+                style={styles.flex1}
+              />
+              <AppButton
+                label="Save expense"
+                variant="primary"
+                loading={saving}
+                onPress={() => {
+                  void handleAddExpense();
+                }}
+                style={styles.flex1}
+              />
+            </View>
+          </AppCard>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -260,6 +360,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: 14,
+    gap: 10,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalBtns: {
+    flexDirection: 'row',
     gap: 10,
   },
 });

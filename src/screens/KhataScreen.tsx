@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Modal,
   Pressable,
   ScrollView,
   StatusBar,
@@ -9,7 +10,9 @@ import {
 } from 'react-native';
 import { BottomTabBar, type MainTab } from '../components/layout/BottomTabBar';
 import { ShopTopBar } from '../components/layout/ShopTopBar';
-import { AppBadge, AppButton, AppCard, AppText } from '../components/ui';
+import { AppBadge, AppButton, AppCard, AppInput, AppText } from '../components/ui';
+import { useOptionalAuth } from '../context/AuthContext';
+import { khataService } from '../services';
 import { useTheme } from '../theme';
 import { formatPKR } from '../utils/formatters';
 
@@ -108,18 +111,109 @@ export function KhataScreen({
   onSelectCustomer,
 }: KhataScreenProps) {
   const { colors, isDark, radius, spacing } = useTheme();
+  const auth = useOptionalAuth();
   const [segment, setSegment] = useState<'Customers' | 'Suppliers'>('Customers');
   const [search, setSearch] = useState('');
+  const [customers, setCustomers] = useState<KhataParty[]>(CUSTOMERS);
+  const [suppliers, setSuppliers] = useState<KhataParty[]>(SUPPLIERS);
+  const [modalVisible, setModalVisible] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const loadParties = useCallback(async () => {
+    if (!auth?.isAuthenticated) return;
+    try {
+      const [custRes, supRes] = await Promise.all([
+        khataService.listCustomers(1, 50),
+        khataService.listSuppliers(1, 50),
+      ]);
+      setCustomers(
+        custRes.items.map((c) => {
+          const bal = Number(c.currentBalance);
+          const initials = c.name
+            .split(' ')
+            .slice(0, 2)
+            .map((w) => w[0]?.toUpperCase() ?? '')
+            .join('');
+          return {
+            id: c.id,
+            initials: initials || 'CU',
+            name: c.name,
+            phone: c.phone ?? 'No phone',
+            lastActivity: 'Active',
+            balance: bal,
+            statusVariant: bal > 0 ? 'udhaar' : 'paid',
+            statusLabel: bal > 0 ? 'Due' : 'Settled',
+            avatarBg: '#BCFFE1',
+            avatarFg: '#005138',
+          };
+        }),
+      );
+      setSuppliers(
+        supRes.items.map((s) => {
+          const bal = Number(s.currentBalance);
+          return {
+            id: s.id,
+            initials: s.name.slice(0, 2).toUpperCase(),
+            name: s.name,
+            phone: s.phone ?? 'No phone',
+            lastActivity: 'Active',
+            balance: bal,
+            statusVariant: bal > 0 ? 'udhaar' : 'paid',
+            statusLabel: bal > 0 ? 'Payable' : 'Settled',
+            avatarBg: '#FFEDEB',
+            avatarFg: '#AC3231',
+          };
+        }),
+      );
+    } catch {
+      // Keep fallback data if offline
+    }
+  }, [auth?.isAuthenticated]);
+
+  useEffect(() => {
+    void loadParties();
+  }, [loadParties]);
+
+  const handleAddParty = async () => {
+    if (!newName.trim()) return;
+    try {
+      setSaving(true);
+      if (auth?.isAuthenticated) {
+        if (segment === 'Customers') {
+          await khataService.createCustomer({
+            name: newName.trim(),
+            phone: newPhone.trim() || undefined,
+          });
+        } else {
+          await khataService.createSupplier({
+            name: newName.trim(),
+            phone: newPhone.trim() || undefined,
+          });
+        }
+        await loadParties();
+      }
+      setNewName('');
+      setNewPhone('');
+      setModalVisible(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const totalReceivable = customers.reduce((sum, c) => sum + c.balance, 0);
+  const totalPayable = suppliers.reduce((sum, s) => sum + s.balance, 0);
 
   const list = useMemo(() => {
-    const source = segment === 'Customers' ? CUSTOMERS : SUPPLIERS;
+    const source = segment === 'Customers' ? customers : suppliers;
     if (!search.trim()) return source;
     const q = search.trim().toLowerCase();
     return source.filter(
       (p) =>
         p.name.toLowerCase().includes(q) || p.phone.toLowerCase().includes(q),
     );
-  }, [search, segment]);
+  }, [customers, search, segment, suppliers]);
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -141,6 +235,7 @@ export function KhataScreen({
           <AppButton
             label={segment === 'Customers' ? '+ Add customer' : '+ Add supplier'}
             variant="primary"
+            onPress={() => setModalVisible(true)}
           />
         </View>
 
@@ -151,10 +246,10 @@ export function KhataScreen({
               You will get
             </AppText>
             <AppText variant="titleLg" color="brand" tabularNums style={styles.valText}>
-              {formatPKR(32800)}
+              {formatPKR(totalReceivable)}
             </AppText>
             <AppText variant="labelSm" color="secondary">
-              From 6 customers
+              From {customers.length} customers
             </AppText>
           </AppCard>
 
@@ -163,10 +258,10 @@ export function KhataScreen({
               You will give
             </AppText>
             <AppText variant="titleLg" color="error" tabularNums style={styles.valText}>
-              {formatPKR(18500)}
+              {formatPKR(totalPayable)}
             </AppText>
             <AppText variant="labelSm" color="secondary">
-              To 3 suppliers
+              To {suppliers.length} suppliers
             </AppText>
           </AppCard>
         </View>
@@ -297,6 +392,48 @@ export function KhataScreen({
       {showTabBar ? (
         <BottomTabBar activeTab="Khata" onSelectTab={(tab) => onSelectTab?.(tab)} />
       ) : null}
+
+      <Modal visible={modalVisible} transparent animationType="slide">
+        <View style={styles.modalBackdrop}>
+          <AppCard variant="elevated" style={styles.modalCard}>
+            <AppText variant="titleLg" color="primary">
+              {segment === 'Customers' ? 'Add customer' : 'Add supplier'}
+            </AppText>
+            <AppInput
+              label="Full name"
+              value={newName}
+              onChangeText={setNewName}
+              placeholder="e.g. Bilal General Store"
+              containerStyle={{ marginTop: 12 }}
+            />
+            <AppInput
+              label="Phone number"
+              value={newPhone}
+              onChangeText={setNewPhone}
+              keyboardType="phone-pad"
+              placeholder="+923001234567"
+              containerStyle={{ marginTop: 12 }}
+            />
+            <View style={[styles.modalBtns, { marginTop: 16 }]}>
+              <AppButton
+                label="Cancel"
+                variant="secondary"
+                onPress={() => setModalVisible(false)}
+                style={styles.flex1}
+              />
+              <AppButton
+                label="Save"
+                variant="primary"
+                loading={saving}
+                onPress={() => {
+                  void handleAddParty();
+                }}
+                style={styles.flex1}
+              />
+            </View>
+          </AppCard>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -363,5 +500,18 @@ const styles = StyleSheet.create({
   },
   partyRight: {
     alignItems: 'flex-end',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+  },
+  modalBtns: {
+    flexDirection: 'row',
+    gap: 10,
   },
 });

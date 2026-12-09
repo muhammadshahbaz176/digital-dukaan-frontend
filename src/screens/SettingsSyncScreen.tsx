@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppBadge, AppButton, AppCard, AppListItem, AppText } from '../components/ui';
+import { offlineQueueService } from '../services';
 import { useTheme } from '../theme';
 
 const EMPLOYEES = [
@@ -28,11 +29,35 @@ const EMPLOYEES = [
 export interface SettingsSyncScreenProps {
   onBack?: () => void;
   onOpenEmployees?: () => void;
+  onSignOut?: () => void;
 }
 
-export function SettingsSyncScreen({ onBack, onOpenEmployees }: SettingsSyncScreenProps) {
+export function SettingsSyncScreen({
+  onBack,
+  onOpenEmployees,
+  onSignOut,
+}: SettingsSyncScreenProps) {
   const insets = useSafeAreaInsets();
   const { colors, isDark, spacing, toggleTheme } = useTheme();
+  const [pendingCount, setPendingCount] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+
+  useEffect(() => {
+    void offlineQueueService.getQueue().then((q) => setPendingCount(q.length));
+  }, []);
+
+  const handleSyncNow = async () => {
+    try {
+      setSyncing(true);
+      await offlineQueueService.syncNow();
+      const updated = await offlineQueueService.getQueue();
+      setPendingCount(updated.length);
+    } catch {
+      // Keep queued items intact if still offline
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -85,13 +110,26 @@ export function SettingsSyncScreen({ onBack, onOpenEmployees }: SettingsSyncScre
             <AppText variant="titleMd" color="primary">
               🔄 Offline sync status
             </AppText>
-            <AppBadge variant="partial" label="2 pending" />
+            <AppBadge
+              variant={pendingCount > 0 ? 'partial' : 'paid'}
+              label={pendingCount > 0 ? `${pendingCount} pending` : 'All synced'}
+            />
           </View>
           <AppText variant="bodyMd" color="secondary" style={{ marginTop: spacing.gutterSm }}>
-            2 offline invoices saved on this phone. Tap Sync now when internet is stable.
+            {pendingCount > 0
+              ? `${pendingCount} offline operations saved on this phone. Tap Sync now when internet is stable.`
+              : 'All local operations are synced with the Digital Dukaan cloud.'}
           </AppText>
           <View style={[styles.syncActions, { marginTop: spacing.gutterMd }]}>
-            <AppButton label="🔄  Sync now" variant="primary" style={styles.flex1} />
+            <AppButton
+              label="🔄  Sync now"
+              variant="primary"
+              loading={syncing}
+              onPress={() => {
+                void handleSyncNow();
+              }}
+              style={styles.flex1}
+            />
             <AppButton label="View queue" variant="secondary" />
           </View>
         </AppCard>
@@ -151,6 +189,15 @@ export function SettingsSyncScreen({ onBack, onOpenEmployees }: SettingsSyncScre
             onPress={() => undefined}
           />
         </AppCard>
+
+        {onSignOut ? (
+          <AppButton
+            label="Sign out"
+            variant="destructive"
+            fullWidth
+            onPress={onSignOut}
+          />
+        ) : null}
       </ScrollView>
     </View>
   );

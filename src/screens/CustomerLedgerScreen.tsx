@@ -1,9 +1,11 @@
-import React from 'react';
-import { Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Modal, Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppBadge, AppCard, AppText } from '../components/ui';
+import { AppBadge, AppButton, AppCard, AppInput, AppText } from '../components/ui';
+import { useOptionalAuth } from '../context/AuthContext';
+import { khataService } from '../services';
 import { palette, useTheme } from '../theme';
-import { formatPKR } from '../utils/formatters';
+import { formatDisplayDate, formatPKR } from '../utils/formatters';
 
 interface LedgerEntry {
   id: string;
@@ -42,6 +44,7 @@ const LEDGER_ENTRIES: LedgerEntry[] = [
 ];
 
 export interface CustomerLedgerScreenProps {
+  customerId?: string;
   customerName?: string;
   customerPhone?: string;
   netBalance?: number;
@@ -51,6 +54,7 @@ export interface CustomerLedgerScreenProps {
 }
 
 export function CustomerLedgerScreen({
+  customerId,
   customerName = 'Haji Abdul Rehman',
   customerPhone = '+92 300 4128950',
   netBalance = 14200,
@@ -60,6 +64,61 @@ export function CustomerLedgerScreen({
 }: CustomerLedgerScreenProps) {
   const insets = useSafeAreaInsets();
   const { colors, isDark, radius, spacing } = useTheme();
+  const auth = useOptionalAuth();
+  const [balance, setBalance] = useState(netBalance);
+  const [entries, setEntries] = useState<LedgerEntry[]>(LEDGER_ENTRIES);
+  const [payModal, setPayModal] = useState(false);
+  const [payAmount, setPayAmount] = useState('');
+  const [payNotes, setPayNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadLedger = useCallback(async () => {
+    if (!auth?.isAuthenticated || !customerId) return;
+    try {
+      const res = await khataService.getCustomerLedger(customerId);
+      setBalance(Number(res.customer.currentBalance));
+      setEntries(
+        res.ledger.items.map((tx) => {
+          const amt = Number(tx.amount);
+          return {
+            id: tx.id,
+            title: tx.notes || tx.transactionType,
+            meta: formatDisplayDate(tx.createdAt),
+            balanceAfter: Number(tx.balanceAfter),
+            amount: Math.abs(amt),
+            isCreditAdded: amt >= 0,
+          };
+        }),
+      );
+    } catch {
+      // Keep fallback data if offline
+    }
+  }, [auth?.isAuthenticated, customerId]);
+
+  useEffect(() => {
+    void loadLedger();
+  }, [loadLedger]);
+
+  const handleRecordPayment = async () => {
+    const amt = Number(payAmount);
+    if (!Number.isFinite(amt) || amt <= 0) return;
+    try {
+      setSubmitting(true);
+      if (auth?.isAuthenticated && customerId) {
+        const key = `khata-pay-${Date.now()}`;
+        await khataService.recordPayment(customerId, amt, payNotes || undefined, key);
+        await loadLedger();
+      } else {
+        setBalance((b) => Math.max(0, b - amt));
+      }
+      setPayAmount('');
+      setPayNotes('');
+      setPayModal(false);
+      onReceivePayment?.();
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -149,12 +208,12 @@ export function CustomerLedgerScreen({
             tabularNums
             style={[styles.heroAmount, { marginVertical: spacing.gutterSm }]}
           >
-            {formatPKR(netBalance)}
+            {formatPKR(balance)}
           </AppText>
 
           <View style={styles.heroActions}>
             <Pressable
-              onPress={onReceivePayment}
+              onPress={() => setPayModal(true)}
               style={[
                 styles.heroBtn,
                 {
@@ -206,13 +265,13 @@ export function CustomerLedgerScreen({
 
         {/* Ledger Entries List */}
         <AppCard variant="outlined" padding={0}>
-          {LEDGER_ENTRIES.map((entry, idx) => (
+          {entries.map((entry, idx) => (
             <View
               key={entry.id}
               style={[
                 styles.entryRow,
                 {
-                  borderBottomWidth: idx < LEDGER_ENTRIES.length - 1 ? 1 : 0,
+                  borderBottomWidth: idx < entries.length - 1 ? 1 : 0,
                   borderBottomColor: colors.border,
                 },
               ]}
@@ -255,6 +314,48 @@ export function CustomerLedgerScreen({
           ))}
         </AppCard>
       </ScrollView>
+
+      <Modal visible={payModal} transparent animationType="slide">
+        <View style={styles.modalBackdrop}>
+          <AppCard variant="elevated">
+            <AppText variant="titleLg" color="primary">
+              Receive Khata payment
+            </AppText>
+            <AppInput
+              label="Amount (PKR)"
+              value={payAmount}
+              onChangeText={setPayAmount}
+              keyboardType="numeric"
+              placeholder="e.g. 2000"
+              containerStyle={{ marginTop: 12 }}
+            />
+            <AppInput
+              label="Notes (Optional)"
+              value={payNotes}
+              onChangeText={setPayNotes}
+              placeholder="Cash received"
+              containerStyle={{ marginTop: 12 }}
+            />
+            <View style={[styles.modalBtns, { marginTop: 16 }]}>
+              <AppButton
+                label="Cancel"
+                variant="secondary"
+                onPress={() => setPayModal(false)}
+                style={styles.flex1}
+              />
+              <AppButton
+                label="Record payment"
+                variant="primary"
+                loading={submitting}
+                onPress={() => {
+                  void handleRecordPayment();
+                }}
+                style={styles.flex1}
+              />
+            </View>
+          </AppCard>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -319,5 +420,15 @@ const styles = StyleSheet.create({
   },
   entryRight: {
     alignItems: 'flex-end',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalBtns: {
+    flexDirection: 'row',
+    gap: 10,
   },
 });

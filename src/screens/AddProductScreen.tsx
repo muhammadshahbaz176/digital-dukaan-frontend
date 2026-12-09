@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppBadge, AppButton, AppCard, AppInput, AppText } from '../components/ui';
+import { useOptionalAuth } from '../context/AuthContext';
+import { catalogService } from '../services';
 import { palette, useTheme } from '../theme';
 import { formatPKR } from '../utils/formatters';
 
@@ -35,6 +37,9 @@ export function AddProductScreen({ onBack, onSave }: AddProductScreenProps) {
   const [lowStockAlert, setLowStockAlert] = useState('6');
   const [batchNo, setBatchNo] = useState('B-408');
   const [expiryDate, setExpiryDate] = useState('30 Aug 2027');
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const auth = useOptionalAuth();
 
   const profitInfo = useMemo(() => {
     const cost = Number(costPrice) || 0;
@@ -252,6 +257,13 @@ export function AddProductScreen({ onBack, onSave }: AddProductScreenProps) {
       </ScrollView>
 
       {/* Bottom Save Bar */}
+      {errorMsg ? (
+        <View style={{ paddingHorizontal: spacing.pageMargin, paddingVertical: 6 }}>
+          <AppText variant="labelMd" color="error">
+            {errorMsg}
+          </AppText>
+        </View>
+      ) : null}
       <View
         style={[
           styles.bottomBar,
@@ -267,20 +279,53 @@ export function AddProductScreen({ onBack, onSave }: AddProductScreenProps) {
           label="✓  Save product"
           variant="primary"
           fullWidth
-          onPress={() =>
-            onSave?.({
-              name,
-              category,
-              unitWeight,
-              barcode,
-              costPrice: Number(costPrice) || 0,
-              sellingPrice: Number(sellingPrice) || 0,
-              stock: Number(stock) || 0,
-              lowStockAlert: Number(lowStockAlert) || 0,
-              batchNo,
-              expiryDate,
-            })
-          }
+          loading={saving}
+          onPress={() => {
+            void (async () => {
+              setErrorMsg(null);
+              if (!name.trim()) {
+                setErrorMsg('Product name is required');
+                return;
+              }
+              if (auth?.isAuthenticated) {
+                try {
+                  setSaving(true);
+                  await catalogService.createProduct({
+                    name: name.trim(),
+                    openingShopId: auth.shopId ?? undefined,
+                    variants: [
+                      {
+                        name: unitWeight.trim() || 'Default',
+                        barcode: barcode.trim() || undefined,
+                        costPrice: Number(costPrice) || 0,
+                        sellingPrice: Number(sellingPrice) || 0,
+                        lowStockThreshold: Number(lowStockAlert) || 5,
+                        openingStock: Number(stock) || 0,
+                      },
+                    ],
+                  });
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to save product');
+                  setSaving(false);
+                  return;
+                } finally {
+                  setSaving(false);
+                }
+              }
+              onSave?.({
+                name,
+                category,
+                unitWeight,
+                barcode,
+                costPrice: Number(costPrice) || 0,
+                sellingPrice: Number(sellingPrice) || 0,
+                stock: Number(stock) || 0,
+                lowStockAlert: Number(lowStockAlert) || 0,
+                batchNo,
+                expiryDate,
+              });
+            })();
+          }}
         />
       </View>
     </View>

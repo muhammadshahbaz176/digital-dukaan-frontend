@@ -3,6 +3,7 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import React, { useState } from 'react';
 import { BottomTabBar, type MainTab } from '../components/layout/BottomTabBar';
+import { useAuth } from '../context/AuthContext';
 import { AddProductScreen } from '../screens/AddProductScreen';
 import { BusinessReportsScreen } from '../screens/BusinessReportsScreen';
 import { CashbookExpensesScreen } from '../screens/CashbookExpensesScreen';
@@ -125,10 +126,14 @@ function MainTabsNavigator({ shopMeta }: { shopMeta: ShopMeta }) {
 }
 
 export function AppNavigator() {
-  const [shopMeta, setShopMeta] = useState<ShopMeta>({
+  const auth = useAuth();
+  const [localShopMeta, setLocalShopMeta] = useState<ShopMeta>({
     shopName: 'Al-Madina Kiryana',
     branchName: 'Saddar Branch',
   });
+  const shopMeta: ShopMeta = auth.isAuthenticated
+    ? { shopName: auth.shopName, branchName: auth.branchName }
+    : localShopMeta;
 
   return (
     <NavigationContainer>
@@ -138,7 +143,11 @@ export function AppNavigator() {
       >
         <Stack.Screen name="Splash">
           {({ navigation }) => (
-            <SplashScreen onFinish={() => navigation.replace('Welcome')} />
+            <SplashScreen
+              onFinish={() =>
+                navigation.replace(auth.isAuthenticated ? 'MainTabs' : 'Welcome')
+              }
+            />
           )}
         </Stack.Screen>
 
@@ -148,9 +157,10 @@ export function AppNavigator() {
               onContinueOtp={(phone) =>
                 navigation.navigate('OtpVerification', { phone })
               }
-              onSignInPassword={() =>
-                navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] })
-              }
+              onSignInPassword={async (identifier, password) => {
+                await auth.signInWithPassword(identifier, password);
+                navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] });
+              }}
               onCreateShop={() => navigation.navigate('ShopSetup')}
             />
           )}
@@ -176,7 +186,7 @@ export function AppNavigator() {
                 navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] })
               }
               onContinue={(data) => {
-                setShopMeta({
+                setLocalShopMeta({
                   shopName: data.shopName || 'Al-Madina Kiryana',
                   branchName: data.branchName || 'Main Branch',
                 });
@@ -254,6 +264,7 @@ export function AppNavigator() {
         <Stack.Screen name="CustomerLedger">
           {({ navigation, route }) => (
             <CustomerLedgerScreen
+              customerId={route.params?.party?.id}
               customerName={route.params?.party?.name}
               customerPhone={route.params?.party?.phone}
               netBalance={route.params?.party?.balance}
@@ -288,6 +299,10 @@ export function AppNavigator() {
             <SettingsSyncScreen
               onBack={() => navigation.goBack()}
               onOpenEmployees={() => navigation.navigate('EmployeePermissions')}
+              onSignOut={async () => {
+                await auth.signOut();
+                navigation.reset({ index: 0, routes: [{ name: 'Welcome' }] });
+              }}
             />
           )}
         </Stack.Screen>

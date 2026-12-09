@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -10,6 +10,13 @@ import {
 import { BottomTabBar, type MainTab } from '../components/layout/BottomTabBar';
 import { ShopTopBar } from '../components/layout/ShopTopBar';
 import { AppBadge, AppButton, AppCard, AppText } from '../components/ui';
+import { useOptionalAuth } from '../context/AuthContext';
+import {
+  ApiError,
+  catalogService,
+  offlineQueueService,
+  salesService,
+} from '../services';
 import { palette, useTheme } from '../theme';
 import { formatPKR } from '../utils/formatters';
 
@@ -61,7 +68,13 @@ export interface SalesScreenProps {
   branchName?: string;
   showTabBar?: boolean;
   onSelectTab?: (tab: MainTab) => void;
-  onCreateInvoice?: (payload: { total: number; itemCount: number; paymentType: string }) => void;
+  onCreateInvoice?: (payload: {
+    saleId?: string;
+    invoiceNumber?: string;
+    total: number;
+    itemCount: number;
+    paymentType: string;
+  }) => void;
 }
 
 export function SalesScreen({
@@ -72,13 +85,45 @@ export function SalesScreen({
   onCreateInvoice,
 }: SalesScreenProps) {
   const { colors, isDark, radius, spacing } = useTheme();
+  const auth = useOptionalAuth();
+  const [products, setProducts] = useState<PosProduct[]>(POS_PRODUCTS);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All items');
   const [paymentType, setPaymentType] = useState<'Cash' | 'Udhaar' | 'Partial'>('Cash');
   const [cart, setCart] = useState<Record<string, number>>({ '1': 2, '2': 1 });
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!auth?.isAuthenticated) return;
+    void catalogService
+      .listInventory(1, 50)
+      .then((res) => {
+        if (res.items.length > 0) {
+          setProducts(
+            res.items.map((item) => {
+              const qty = Number(item.quantityOnHand);
+              const threshold = Number(item.lowStockThreshold);
+              return {
+                id: item.variantId,
+                name: `${item.productName}${item.variantName !== 'Default' ? ` (${item.variantName})` : ''}`,
+                price: Number(item.sellingPrice),
+                stockLabel: qty <= threshold ? `${qty} left` : `${qty} in stock`,
+                isLowStock: qty <= threshold,
+                category: 'All items',
+              };
+            }),
+          );
+          setCart({});
+        }
+      })
+      .catch(() => {
+        // Keep preview products if offline
+      });
+  }, [auth?.isAuthenticated]);
 
   const filteredProducts = useMemo(() => {
-    return POS_PRODUCTS.filter((p) => {
+    return products.filter((p) => {
       const matchesCat =
         selectedCategory === 'All items' || p.category === selectedCategory;
       const matchesSearch =
@@ -86,18 +131,80 @@ export function SalesScreen({
         p.name.toLowerCase().includes(search.trim().toLowerCase());
       return matchesCat && matchesSearch;
     });
-  }, [search, selectedCategory]);
+  }, [products, search, selectedCategory]);
 
   const { itemCount, totalAmount } = useMemo(() => {
     let count = 0;
     let total = 0;
-    for (const p of POS_PRODUCTS) {
+    for (const p of products) {
       const qty = cart[p.id] ?? 0;
       count += qty;
       total += qty * p.price;
     }
     return { itemCount: count, totalAmount: total };
-  }, [cart]);
+  }, [cart, products]);
+
+  const handleCheckout = async () => {
+    setErrorMsg(null);
+    const lineItems = products
+      .filter((p) => (cart[p.id] ?? 0) > 0)
+      .map((p) => ({ variantId: p.id, quantity: cart[p.id] ?? 0 }));
+
+    if (lineItems.length === 0) return;
+
+    if (!auth?.isAuthenticated) {
+      onCreateInvoice?.({
+        total: totalAmount,
+        itemCount,
+        paymentType,
+      });
+      return;
+    }
+
+    const idempotencyKey = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const payload = {
+      items: lineItems,
+      payments:
+        paymentType === 'Cash'
+          ? [{ paymentMethod: 'cash' as const, amount: totalAmount }]
+          : paymentType === 'Partial'
+            ? [{ paymentMethod: 'cash' as const, amount: Math.round(totalAmount / 2) }]
+            : [],
+    };
+
+    try {
+      setSubmitting(true);
+      const created = await salesService.createSale(payload, idempotencyKey);
+      setCart({});
+      onCreateInvoice?.({
+        saleId: created.sale.id,
+        invoiceNumber: created.sale.invoiceNumber,
+        total: Number(created.sale.totalAmount),
+        itemCount,
+        paymentType,
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.isNetworkError) {
+        await offlineQueueService.enqueue({
+          operationId: idempotencyKey,
+          entityType: 'sale',
+          payload,
+          createdAt: new Date().toISOString(),
+        });
+        setCart({});
+        onCreateInvoice?.({
+          invoiceNumber: 'OFFLINE-QUEUED',
+          total: totalAmount,
+          itemCount,
+          paymentType,
+        });
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to create sale');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const updateQty = (id: string, delta: number) => {
     setCart((prev) => {
@@ -349,6 +456,14 @@ export function SalesScreen({
       </ScrollView>
 
       {/* Sticky Checkout Bar */}
+      {errorMsg ? (
+        <View style={{ paddingHorizontal: spacing.pageMargin, paddingVertical: 6 }}>
+          <AppText variant="labelMd" color="error">
+            {errorMsg}
+          </AppText>
+        </View>
+      ) : null}
+
       <View
         style={[
           styles.checkoutBar,
@@ -371,14 +486,11 @@ export function SalesScreen({
         <AppButton
           label="Create invoice 🧾"
           variant="primary"
+          loading={submitting}
           disabled={itemCount === 0}
-          onPress={() =>
-            onCreateInvoice?.({
-              total: totalAmount,
-              itemCount,
-              paymentType,
-            })
-          }
+          onPress={() => {
+            void handleCheckout();
+          }}
         />
       </View>
 

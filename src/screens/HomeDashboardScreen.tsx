@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
-import { Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { BottomTabBar, type MainTab } from '../components/layout/BottomTabBar';
 import { ShopTopBar } from '../components/layout/ShopTopBar';
 import { AppBadge, AppButton, AppCard, AppText } from '../components/ui';
+import { useOptionalAuth } from '../context/AuthContext';
+import { type DashboardReport, reportsService, type SaleRecord, salesService } from '../services';
 import { palette, useTheme } from '../theme';
-import { formatPKR } from '../utils/formatters';
+import { formatDisplayDate, formatPKR } from '../utils/formatters';
 
 const SALES_TREND = [
   { day: 'Thu', heightPct: 45 },
@@ -63,7 +65,45 @@ export function HomeDashboardScreen({
   onQuickKhata,
 }: HomeDashboardScreenProps) {
   const { colors, isDark, radius, spacing } = useTheme();
+  const auth = useOptionalAuth();
   const [simpleMode, setSimpleMode] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [dashboard, setDashboard] = useState<DashboardReport | null>(null);
+  const [grossProfit, setGrossProfit] = useState<string>('9420');
+  const [recentSales, setRecentSales] = useState<SaleRecord[] | null>(null);
+
+  const loadDashboard = useCallback(async () => {
+    if (!auth?.isAuthenticated) return;
+    try {
+      const [dash, profit, sales] = await Promise.all([
+        reportsService.getDashboard(),
+        reportsService.getProfit(),
+        salesService.listSales(1, 5),
+      ]);
+      setDashboard(dash);
+      setGrossProfit(profit.grossProfit);
+      setRecentSales(sales.items);
+    } catch {
+      // Keep fallback data if offline
+    }
+  }, [auth?.isAuthenticated]);
+
+  useEffect(() => {
+    void loadDashboard();
+  }, [loadDashboard]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await loadDashboard();
+    setRefreshing(false);
+  };
+
+  const displaySales = dashboard ? Number(dashboard.totalRevenue) : 48650;
+  const displayProfit = dashboard ? Number(grossProfit) : 9420;
+  const displayReceivables = dashboard ? Number(dashboard.totalReceivables) : 32800;
+  const displayPayables = dashboard ? Number(dashboard.totalPayables) : 18500;
+  const lowStockCount = dashboard ? dashboard.lowStockItemsCount : 3;
+  const ownerName = auth?.user?.fullName?.split(' ')[0] ?? 'Tariq';
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -72,6 +112,9 @@ export function HomeDashboardScreen({
       <ShopTopBar shopName={shopName} branchName={branchName} />
 
       <ScrollView
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => { void onRefresh(); }} />
+        }
         contentContainerStyle={{
           paddingHorizontal: spacing.pageMargin,
           paddingTop: spacing.gutterMd,
@@ -83,10 +126,10 @@ export function HomeDashboardScreen({
         <View style={styles.greetingRow}>
           <View style={styles.flex1}>
             <AppText variant="headlineMd" color="primary">
-              Assalam-o-Alaikum, Tariq
+              Assalam-o-Alaikum, {ownerName}
             </AppText>
             <AppText variant="bodyMd" color="secondary" style={{ marginTop: 2 }}>
-              Wednesday, 02 Dec 2026
+              {formatDisplayDate(new Date())}
             </AppText>
           </View>
 
@@ -114,10 +157,10 @@ export function HomeDashboardScreen({
               Today's sales
             </AppText>
             <AppText variant="headlineMd" color="primary" tabularNums style={styles.kpiValue}>
-              {formatPKR(48650)}
+              {formatPKR(displaySales)}
             </AppText>
             <AppText variant="labelSm" color="brand">
-              +12.4% vs yesterday
+              {dashboard ? `${dashboard.salesCount} invoices` : '+12.4% vs yesterday'}
             </AppText>
           </AppCard>
 
@@ -126,7 +169,7 @@ export function HomeDashboardScreen({
               Gross profit
             </AppText>
             <AppText variant="headlineMd" color="primary" tabularNums style={styles.kpiValue}>
-              {formatPKR(9420)}
+              {formatPKR(displayProfit)}
             </AppText>
             <AppText variant="labelSm" color="secondary">
               19.4% margin
@@ -138,7 +181,7 @@ export function HomeDashboardScreen({
               Receivables (Udhaar)
             </AppText>
             <AppText variant="titleLg" color="brand" tabularNums style={styles.kpiValue}>
-              {formatPKR(32800)}
+              {formatPKR(displayReceivables)}
             </AppText>
           </AppCard>
 
@@ -147,7 +190,7 @@ export function HomeDashboardScreen({
               Payables (Suppliers)
             </AppText>
             <AppText variant="titleLg" color="error" tabularNums style={styles.kpiValue}>
-              {formatPKR(18500)}
+              {formatPKR(displayPayables)}
             </AppText>
           </AppCard>
         </View>
@@ -196,27 +239,29 @@ export function HomeDashboardScreen({
         </View>
 
         {/* Low Stock Alert */}
-        <View
-          style={[
-            styles.alertBanner,
-            {
-              backgroundColor: colors.warningContainer,
-              borderColor: colors.warning,
-              borderRadius: radius.md,
-              marginTop: spacing.gutterMd,
-            },
-          ]}
-        >
-          <View style={styles.flex1}>
-            <AppText variant="labelLg" style={{ color: colors.onWarningContainer }}>
-              ⚠ 3 items low on stock
-            </AppText>
-            <AppText variant="bodyMd" color="secondary" style={{ marginTop: 2 }}>
-              Tapal Danedar 900g (4 left), Dalda 5L (2 left)
-            </AppText>
+        {lowStockCount > 0 ? (
+          <View
+            style={[
+              styles.alertBanner,
+              {
+                backgroundColor: colors.warningContainer,
+                borderColor: colors.warning,
+                borderRadius: radius.md,
+                marginTop: spacing.gutterMd,
+              },
+            ]}
+          >
+            <View style={styles.flex1}>
+              <AppText variant="labelLg" style={{ color: colors.onWarningContainer }}>
+                ⚠ {lowStockCount} {lowStockCount === 1 ? 'item' : 'items'} low on stock
+              </AppText>
+              <AppText variant="bodyMd" color="secondary" style={{ marginTop: 2 }}>
+                Tap Restock to review low stock items
+              </AppText>
+            </View>
+            <AppButton label="Restock" variant="secondary" onPress={onQuickAddProduct} />
           </View>
-          <AppButton label="Restock" variant="secondary" />
-        </View>
+        ) : null}
 
         {/* 7-day sales trend */}
         <AppCard variant="outlined" style={{ marginTop: spacing.gutterMd }}>
@@ -274,13 +319,33 @@ export function HomeDashboardScreen({
         </View>
 
         <AppCard variant="outlined" padding={0}>
-          {RECENT_TX.map((tx, idx) => (
+          {(recentSales && recentSales.length > 0
+            ? recentSales.map((s) => ({
+                id: s.id,
+                customer: s.invoiceNumber,
+                meta: `${formatDisplayDate(s.createdAt)} • ${s.status}`,
+                amount: Number(s.totalAmount),
+                status:
+                  s.status === 'completed'
+                    ? ('paid' as const)
+                    : s.status === 'partially_paid'
+                      ? ('partial' as const)
+                      : ('udhaar' as const),
+                statusLabel:
+                  s.status === 'completed'
+                    ? 'Paid'
+                    : s.status === 'partially_paid'
+                      ? 'Partial'
+                      : 'Udhaar',
+              }))
+            : RECENT_TX
+          ).map((tx, idx, arr) => (
             <View
               key={tx.id}
               style={[
                 styles.txRow,
                 {
-                  borderBottomWidth: idx < RECENT_TX.length - 1 ? 1 : 0,
+                  borderBottomWidth: idx < arr.length - 1 ? 1 : 0,
                   borderBottomColor: colors.border,
                 },
               ]}
