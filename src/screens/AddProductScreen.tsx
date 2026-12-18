@@ -15,6 +15,7 @@ import { useOptionalAuth } from '../context/AuthContext';
 import { catalogService, type CategoryRecord, financeService } from '../services';
 import { palette, useTheme } from '../theme';
 import { formatPKR } from '../utils/formatters';
+import { openBarcodeA4Print } from '../utils/printA4';
 
 type AddMode = 'manual' | 'excel' | 'photo';
 
@@ -68,7 +69,6 @@ export function AddProductScreen({ onBack, onSave }: AddProductScreenProps) {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | undefined>(undefined);
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [showCategoryModal, setShowCategoryModal] = useState(false);
-  const [newCategoryName, setNewCategoryName] = useState('');
   const [variantDetail, setVariantDetail] = useState('');
   const [barcode, setBarcode] = useState('');
   const [costPrice, setCostPrice] = useState('');
@@ -123,21 +123,6 @@ export function AddProductScreen({ onBack, onSave }: AddProductScreenProps) {
     setLowStockAlert('5');
     setExpiryDate('');
     setErrorMsg(null);
-  };
-
-  const handleCreateCategory = async () => {
-    if (!newCategoryName.trim()) return;
-    setErrorMsg(null);
-    try {
-      const created = await catalogService.createCategory(newCategoryName.trim());
-      setCategories((prev) => [...prev, created]);
-      setSelectedCategoryId(created.id);
-      setCategory(created.name);
-      setNewCategoryName('');
-      setShowCategoryModal(false);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to create category');
-    }
   };
 
   const handleSaveManual = async () => {
@@ -766,7 +751,7 @@ export function AddProductScreen({ onBack, onSave }: AddProductScreenProps) {
             <ScrollView style={styles.catList}>
               {categories.length === 0 ? (
                 <AppText variant="bodyMd" color="secondary" style={{ paddingVertical: 8 }}>
-                  No categories yet. Create one below.
+                  No categories yet. Add categories from the Inventory screen (🏷 button).
                 </AppText>
               ) : (
                 categories.map((cat) => (
@@ -789,22 +774,6 @@ export function AddProductScreen({ onBack, onSave }: AddProductScreenProps) {
                 ))
               )}
             </ScrollView>
-
-            <View style={[styles.barcodeRow, { marginTop: 12 }]}>
-              <View style={styles.flex1}>
-                <AppInput
-                  label="New category"
-                  value={newCategoryName}
-                  onChangeText={setNewCategoryName}
-                  placeholder="e.g. Chargers, Phones"
-                />
-              </View>
-              <AppButton
-                label="+ Add"
-                variant="secondary"
-                onPress={() => void handleCreateCategory()}
-              />
-            </View>
           </AppCard>
         </View>
       </Modal>
@@ -857,14 +826,21 @@ export function AddProductScreen({ onBack, onSave }: AddProductScreenProps) {
 
             <View style={[styles.twoCol, { marginTop: 14 }]}>
               <AppButton
-                label="🖨 Print / Share"
+                label="🖨 Print A4"
                 variant="secondary"
                 style={styles.flex1}
                 onPress={() => {
                   if (!savedLabel) return;
-                  void Share.share({
-                    message: `${auth?.shopName ?? 'Digital Dukaan'}\n${savedLabel.name}\nPrice: ${formatPKR(savedLabel.sellingPrice)}\nBarcode: ${savedLabel.barcode}`,
-                  }).catch(() => {});
+                  void openBarcodeA4Print({
+                    shop: auth?.shopName ?? 'Digital Dukaan',
+                    name: savedLabel.name,
+                    price: savedLabel.sellingPrice,
+                    barcode: savedLabel.barcode,
+                  }).catch(() =>
+                    Share.share({
+                      message: `${auth?.shopName ?? 'Digital Dukaan'}\n${savedLabel.name}\nPrice: ${formatPKR(savedLabel.sellingPrice)}\nBarcode: ${savedLabel.barcode}`,
+                    }),
+                  );
                 }}
               />
               <AppButton

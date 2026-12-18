@@ -6,6 +6,7 @@ import { useOptionalAuth } from '../context/AuthContext';
 import { salesService, type SaleDetailsResponse } from '../services';
 import { useTheme } from '../theme';
 import { formatPKR } from '../utils/formatters';
+import { openInvoiceA4Print } from '../utils/printA4';
 
 export interface InvoiceScreenProps {
   saleId?: string;
@@ -236,9 +237,27 @@ export function InvoiceScreen({
             style={styles.flex1}
           />
           <AppButton
-            label="🖨  Print slip"
+            label="🖨  Print A4"
             variant="secondary"
-            onPress={() => void handleShareReceipt()}
+            onPress={() =>
+              void openInvoiceA4Print({
+                shop: displayShop,
+                branch: displayBranch,
+                inv: displayInvoice,
+                date: displayDate,
+                paymentType,
+                subtotal: displaySubtotal,
+                discount: displayDiscount,
+                total: displayTotal,
+                paid: displayPaid,
+                items: lineItems.map((item) => ({
+                  name: item.productNameSnapshot,
+                  qty: Number(item.quantity),
+                  unitPrice: Number(item.unitPrice),
+                  lineTotal: Number(item.lineTotal),
+                })),
+              }).catch(() => handleShareReceipt())
+            }
             style={styles.flex1}
           />
         </View>

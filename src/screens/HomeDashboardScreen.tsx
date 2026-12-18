@@ -88,7 +88,7 @@ export function HomeDashboardScreen({
       const [dash, profit, sales, dailyReport] = await Promise.all([
         reportsService.getDashboard(),
         reportsService.getProfit(),
-        salesService.listSales(1, 5),
+        salesService.listSales(1, 25),
         reportsService.getSalesReport(weekAgo.toISOString()).catch(() => []),
       ]);
       setDashboard(dash);
@@ -154,7 +154,7 @@ export function HomeDashboardScreen({
           paddingTop: spacing.gutterMd,
           paddingBottom: spacing.gutterLg,
         }}
-        showsVerticalScrollIndicator={false}
+        showsVerticalScrollIndicator
       >
         {/* Greeting Row */}
         <View style={styles.greetingRow}>
@@ -357,63 +357,70 @@ export function HomeDashboardScreen({
         </View>
 
         <AppCard variant="outlined" padding={0}>
-          {isLive && (recentSales ?? []).length === 0 ? (
-            <View style={styles.txRow}>
-              <AppText variant="bodyMd" color="secondary">
-                No sales recorded yet. Tap "New sale" above to create your first invoice.
-              </AppText>
-            </View>
-          ) : (isLive
-            ? (recentSales ?? []).map((s) => ({
-                id: s.id,
-                customer: s.invoiceNumber,
-                meta: `${formatDisplayDate(s.createdAt)} • ${s.status}`,
-                amount: Number(s.totalAmount),
-                status:
-                  s.status === 'completed'
-                    ? ('paid' as const)
-                    : s.status === 'partially_paid'
-                      ? ('partial' as const)
-                      : ('udhaar' as const),
-                statusLabel:
-                  s.status === 'completed'
-                    ? 'Paid'
-                    : s.status === 'partially_paid'
-                      ? 'Partial'
-                      : 'Udhaar',
-              }))
-            : RECENT_TX
-          ).map((tx, idx, arr) => (
-            <View
-              key={tx.id}
-              style={[
-                styles.txRow,
-                {
-                  borderBottomWidth: idx < arr.length - 1 ? 1 : 0,
-                  borderBottomColor: colors.border,
-                },
-              ]}
-            >
-              <View style={styles.flex1}>
-                <AppText variant="titleMd" color="primary">
-                  {tx.customer}
-                </AppText>
-                <AppText variant="labelSm" color="secondary" style={{ marginTop: 2 }}>
-                  {tx.meta}
+          <ScrollView
+            style={{ maxHeight: 260 }}
+            nestedScrollEnabled
+            showsVerticalScrollIndicator
+            persistentScrollbar
+          >
+            {isLive && (recentSales ?? []).length === 0 ? (
+              <View style={styles.txRow}>
+                <AppText variant="bodyMd" color="secondary">
+                  No sales recorded yet. Tap "New sale" above to create your first invoice.
                 </AppText>
               </View>
-              <View style={styles.txRight}>
-                <AppText variant="titleMd" color="primary" tabularNums>
-                  {formatPKR(tx.amount)}
-                </AppText>
-                <AppBadge
-                  variant={tx.status}
-                  label={tx.statusLabel}
-                  style={{ marginTop: 4 }}
-                />
+            ) : (isLive
+              ? (recentSales ?? []).map((s) => ({
+                  id: s.id,
+                  customer: s.invoiceNumber,
+                  meta: `${formatDisplayDate(s.createdAt)} • ${s.status}`,
+                  amount: Number(s.totalAmount),
+                  status:
+                    s.status === 'completed'
+                      ? ('paid' as const)
+                      : s.status === 'partially_paid'
+                        ? ('partial' as const)
+                        : ('udhaar' as const),
+                  statusLabel:
+                    s.status === 'completed'
+                      ? 'Paid'
+                      : s.status === 'partially_paid'
+                        ? 'Partial'
+                        : 'Udhaar',
+                }))
+              : RECENT_TX
+            ).map((tx, idx, arr) => (
+              <View
+                key={tx.id}
+                style={[
+                  styles.txRow,
+                  {
+                    borderBottomWidth: idx < arr.length - 1 ? 1 : 0,
+                    borderBottomColor: colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.flex1}>
+                  <AppText variant="titleMd" color="primary">
+                    {tx.customer}
+                  </AppText>
+                  <AppText variant="labelSm" color="secondary" style={{ marginTop: 2 }}>
+                    {tx.meta}
+                  </AppText>
+                </View>
+                <View style={styles.txRight}>
+                  <AppText variant="titleMd" color="primary" tabularNums>
+                    {formatPKR(tx.amount)}
+                  </AppText>
+                  <AppBadge
+                    variant={tx.status}
+                    label={tx.statusLabel}
+                    style={{ marginTop: 4 }}
+                  />
+                </View>
               </View>
-            </View>
-          ))}
+            ))}
+          </ScrollView>
         </AppCard>
       </ScrollView>
 

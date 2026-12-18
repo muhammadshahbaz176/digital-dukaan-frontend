@@ -197,16 +197,11 @@ export function InventoryScreen({
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       <ShopTopBar shopName={shopName} branchName={branchName} />
 
-      <ScrollView
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => { void onRefresh(); }} />
-        }
-        contentContainerStyle={{
+      <View
+        style={{
           paddingHorizontal: spacing.pageMargin,
           paddingTop: spacing.gutterMd,
-          paddingBottom: spacing.gutterLg,
         }}
-        showsVerticalScrollIndicator={false}
       >
         {/* Header */}
         <View style={styles.headerRow}>
@@ -350,7 +345,24 @@ export function InventoryScreen({
             {errorMsg}
           </AppText>
         ) : null}
-        <View style={[styles.listCol, { marginTop: spacing.gutterMd }]}>
+      </View>
+
+      <ScrollView
+        style={styles.flex1}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => { void onRefresh(); }} />
+        }
+        contentContainerStyle={[
+          styles.listCol,
+          {
+            paddingHorizontal: spacing.pageMargin,
+            paddingTop: spacing.gutterMd,
+            paddingBottom: spacing.gutterLg,
+          },
+        ]}
+        showsVerticalScrollIndicator
+        persistentScrollbar
+      >
           {items.length === 0 ? (
             <AppCard variant="outlined">
               <AppText variant="bodyMd" color="secondary">
@@ -397,7 +409,6 @@ export function InventoryScreen({
               </AppCard>
             ))
           )}
-        </View>
       </ScrollView>
 
       {showTabBar ? (

@@ -263,7 +263,7 @@ export function SalesScreen({
           paddingTop: spacing.gutterMd,
           paddingBottom: spacing.gutterMd,
         }}
-        showsVerticalScrollIndicator={false}
+        showsVerticalScrollIndicator
         keyboardShouldPersistTaps="handled"
       >
         {/* Title & Customer Pill */}
@@ -448,6 +448,12 @@ export function SalesScreen({
           padding={0}
           style={{ marginTop: spacing.gutterMd }}
         >
+          <ScrollView
+            style={{ maxHeight: 260 }}
+            nestedScrollEnabled
+            showsVerticalScrollIndicator
+            persistentScrollbar
+          >
           {(() => {
             const cartItems = filteredProducts.filter((item) => (cart[item.id] ?? 0) > 0);
             if (cartItems.length === 0) {
@@ -538,6 +544,7 @@ export function SalesScreen({
               );
             });
           })()}
+          </ScrollView>
         </AppCard>
 
         {/* Payment Type Card */}
@@ -694,7 +701,13 @@ export function SalesScreen({
               />
             </View>
 
-            <ScrollView style={styles.modalList} keyboardShouldPersistTaps="handled">
+            <ScrollView
+              style={styles.modalList}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator
+              persistentScrollbar
+              keyboardShouldPersistTaps="handled"
+            >
               {products.length === 0 ? (
                 <AppText variant="bodyMd" color="secondary" style={{ paddingVertical: 16 }}>
                   No products found in inventory yet.
