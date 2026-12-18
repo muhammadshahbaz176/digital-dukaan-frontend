@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { ScreenContainer } from '../components/layout/ScreenContainer';
 import { AppButton, AppCard, AppInput, AppText } from '../components/ui';
+import { useOptionalAuth } from '../context/AuthContext';
 import { useTheme } from '../theme';
 
 interface CategoryOption {
@@ -21,25 +22,25 @@ const CATEGORIES: CategoryOption[] = [
     enabledFields: 'Weight (kg/g), Units, Expiry Date, Batch #',
   },
   {
+    id: 'general',
+    label: 'General Store',
+    subtitle: 'Flexible retail setup',
+    icon: '🏪',
+    enabledFields: 'SKU, Barcode, Units, Cost & Selling Price',
+  },
+  {
     id: 'clothing',
-    label: 'Garments',
+    label: 'Clothing / Garments',
     subtitle: 'Size, color, variants',
     icon: '👕',
     enabledFields: 'Size, Color, Variants, Season, Brand',
   },
   {
-    id: 'mobile',
-    label: 'Mobile & Tech',
-    subtitle: 'IMEI, serial, warranty',
-    icon: '📱',
-    enabledFields: 'IMEI / Serial #, Warranty, Model, Color',
-  },
-  {
-    id: 'hardware',
-    label: 'Hardware',
-    subtitle: 'Units, bulk, lengths',
-    icon: '🛠',
-    enabledFields: 'Units, Bulk Pack, Dimensions, Brand',
+    id: 'electronics',
+    label: 'Electronics',
+    subtitle: 'Serial, model, warranty',
+    icon: '📺',
+    enabledFields: 'Serial #, Warranty, Model, Brand',
   },
   {
     id: 'cosmetics',
@@ -49,28 +50,95 @@ const CATEGORIES: CategoryOption[] = [
     enabledFields: 'Shade / Variant, Expiry Date, Brand',
   },
   {
-    id: 'general',
-    label: 'General Retail',
-    subtitle: 'Flexible retail setup',
-    icon: '🏪',
+    id: 'pharmacy',
+    label: 'Pharmacy',
+    subtitle: 'Batch, expiry, formula',
+    icon: '💊',
+    enabledFields: 'Batch #, Expiry Date, Salt/Formula, Pack Size',
+  },
+  {
+    id: 'hardware',
+    label: 'Hardware',
+    subtitle: 'Units, bulk, lengths',
+    icon: '🛠',
+    enabledFields: 'Units, Bulk Pack, Dimensions, Brand',
+  },
+  {
+    id: 'mobile',
+    label: 'Mobile & Tech',
+    subtitle: 'IMEI, serial, warranty',
+    icon: '📱',
+    enabledFields: 'IMEI / Serial #, Warranty, Model, Color',
+  },
+  {
+    id: 'wholesale',
+    label: 'Wholesale',
+    subtitle: 'Cartons, tiers, bulk',
+    icon: '📦',
+    enabledFields: 'Carton/Pack Units, Bulk Pricing, Supplier Ledger',
+  },
+  {
+    id: 'other',
+    label: 'Other Retail',
+    subtitle: 'Custom retail setup',
+    icon: '🏷',
     enabledFields: 'SKU, Barcode, Units, Cost & Selling Price',
   },
 ];
 
 export interface ShopSetupScreenProps {
   onBack?: () => void;
-  onSkip?: () => void;
   onContinue?: (data: { shopName: string; branchName: string; category: string }) => void;
 }
 
-export function ShopSetupScreen({ onBack, onSkip, onContinue }: ShopSetupScreenProps) {
+export function ShopSetupScreen({ onBack, onContinue }: ShopSetupScreenProps) {
   const { colors, radius, spacing } = useTheme();
-  const [shopName, setShopName] = useState('Al-Madina Kiryana');
-  const [branchName, setBranchName] = useState('Saddar Main');
+  const auth = useOptionalAuth();
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [shopName, setShopName] = useState('');
+  const [branchName, setBranchName] = useState('Main Branch');
   const [selectedCategory, setSelectedCategory] = useState<string>('grocery');
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const activeCategory =
     CATEGORIES.find((c) => c.id === selectedCategory) ?? CATEGORIES[0]!;
+
+  const handleRegisterAndContinue = async () => {
+    setErrorMsg(null);
+    if (!fullName.trim() || !email.trim() || password.length < 8 || !shopName.trim()) {
+      setErrorMsg('Please fill full name, email, password (8+ chars), and shop name');
+      return;
+    }
+
+    if (auth) {
+      try {
+        setLoading(true);
+        await auth.registerBusiness({
+          fullName: fullName.trim(),
+          email: email.trim(),
+          password,
+          businessName: shopName.trim(),
+          businessCategory: selectedCategory,
+          shopName: branchName.trim() || 'Main Branch',
+        });
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Registration failed');
+        setLoading(false);
+        return;
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    onContinue?.({
+      shopName: shopName.trim(),
+      branchName: branchName.trim() || 'Main Branch',
+      category: selectedCategory,
+    });
+  };
 
   return (
     <ScreenContainer scrollable>
@@ -91,19 +159,11 @@ export function ShopSetupScreen({ onBack, onSkip, onContinue }: ShopSetupScreenP
             Step 2 of 4
           </AppText>
           <AppText variant="titleMd" color="primary">
-            Shop & Category Setup
+            Create Shop & Account
           </AppText>
         </View>
 
-        <Pressable
-          onPress={onSkip}
-          accessibilityRole="button"
-          style={[styles.navBtn, { minWidth: spacing.touchMin, minHeight: spacing.touchMin }]}
-        >
-          <AppText variant="labelLg" color="secondary">
-            Skip
-          </AppText>
-        </Pressable>
+        <View style={{ minWidth: spacing.touchMin }} />
       </View>
 
       {/* 4-segment progress bar */}
@@ -123,22 +183,45 @@ export function ShopSetupScreen({ onBack, onSkip, onContinue }: ShopSetupScreenP
       </View>
 
       <AppText variant="headlineMd" color="primary">
-        Name your first shop
+        Owner & Shop details
       </AppText>
       <AppText
         variant="bodyMd"
         color="secondary"
         style={{ marginTop: 4, marginBottom: spacing.gutterMd }}
       >
-        You can add more branches and warehouses anytime.
+        Creates your Digital Dukaan business account and main branch.
       </AppText>
 
-      <AppInput
-        label="Shop name"
-        value={shopName}
-        onChangeText={setShopName}
-        placeholder="e.g. Al-Madina Kiryana"
-      />
+      <View style={styles.formGap}>
+        <AppInput
+          label="Owner full name"
+          value={fullName}
+          onChangeText={setFullName}
+          placeholder="e.g. Muhammad Sohaib"
+        />
+        <AppInput
+          label="Email address"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          keyboardType="email-address"
+          placeholder="e.g. owner@dukaan.pk"
+        />
+        <AppInput
+          label="Password"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+          placeholder="Minimum 8 characters"
+        />
+        <AppInput
+          label="Shop name"
+          value={shopName}
+          onChangeText={setShopName}
+          placeholder="e.g. Al-Madina Kiryana"
+        />
+      </View>
 
       <View style={[styles.twoColRow, { marginTop: spacing.gutterMd }]}>
         <View style={styles.flex1}>
@@ -267,17 +350,20 @@ export function ShopSetupScreen({ onBack, onSkip, onContinue }: ShopSetupScreenP
         </AppText>
       </AppCard>
 
+      {errorMsg ? (
+        <AppText variant="labelMd" color="error" style={{ marginTop: spacing.gutterMd }}>
+          {errorMsg}
+        </AppText>
+      ) : null}
+
       <AppButton
-        label="Continue to Import & Barcode →"
+        label="Create Shop & Continue →"
         variant="primary"
         fullWidth
-        onPress={() =>
-          onContinue?.({
-            shopName,
-            branchName,
-            category: selectedCategory,
-          })
-        }
+        loading={loading}
+        onPress={() => {
+          void handleRegisterAndContinue();
+        }}
         style={{ marginTop: spacing.gutterLg }}
       />
     </ScreenContainer>
@@ -305,6 +391,9 @@ const styles = StyleSheet.create({
   progressSegment: {
     flex: 1,
     height: 4,
+  },
+  formGap: {
+    gap: 12,
   },
   twoColRow: {
     flexDirection: 'row',

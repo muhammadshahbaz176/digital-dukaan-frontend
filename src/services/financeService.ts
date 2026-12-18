@@ -37,6 +37,25 @@ export interface RoleRecord {
   name: string;
 }
 
+export interface PurchaseRecord {
+  id: string;
+  purchaseNumber: string;
+  supplierId: string;
+  status: string;
+  totalAmount: string;
+  paidAmount: string;
+  dueAmount: string;
+  createdAt: string;
+}
+
+export interface ImportJobRecord {
+  id: string;
+  importType: string;
+  fileName: string;
+  status: string;
+  createdAt: string;
+}
+
 export const financeService = {
   async listExpenses(page = 1, limit = 30) {
     return apiClient.get<PaginatedResponse<ExpenseRecord>>(
@@ -68,13 +87,20 @@ export const financeService = {
     return apiClient.post('/cash-management/transactions', input);
   },
 
+  async listPurchases(page = 1, limit = 20) {
+    return apiClient.get<PaginatedResponse<PurchaseRecord>>(
+      `/purchases?page=${page}&limit=${limit}`,
+    );
+  },
+
   async createPurchase(input: {
     supplierId: string;
     paidAmount?: number;
     receiveImmediately?: boolean;
+    notes?: string;
     items: Array<{ variantId: string; quantity: number; unitCost: number }>;
   }) {
-    return apiClient.post('/purchases', input);
+    return apiClient.post<PurchaseRecord>('/purchases', input);
   },
 
   async listEmployees() {
@@ -94,5 +120,26 @@ export const financeService = {
     shopIds?: string[];
   }) {
     return apiClient.post('/employees', input);
+  },
+
+  async updateEmployee(
+    membershipId: string,
+    input: { roleId?: string; status?: 'active' | 'inactive' | 'suspended' },
+  ) {
+    return apiClient.patch(`/employees/${membershipId}`, input);
+  },
+
+  async listImports(page = 1, limit = 20) {
+    return apiClient.get<PaginatedResponse<ImportJobRecord>>(
+      `/imports?page=${page}&limit=${limit}`,
+    );
+  },
+
+  async createImport(importType: string, fileName: string) {
+    return apiClient.post<ImportJobRecord>('/imports', { importType, fileName });
+  },
+
+  async createExport(exportType: string, format: 'pdf' | 'xlsx' | 'csv' = 'pdf') {
+    return apiClient.post('/exports', { exportType, format });
   },
 };

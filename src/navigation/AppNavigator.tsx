@@ -58,6 +58,8 @@ function MainTabsNavigator({ shopMeta }: { shopMeta: ShopMeta }) {
             onQuickNewSale={() => navigation.navigate('Sales')}
             onQuickAddProduct={() => navigation.getParent()?.navigate('AddProduct')}
             onQuickKhata={() => navigation.navigate('Khata')}
+            onQuickExpense={() => navigation.getParent()?.navigate('CashbookExpenses')}
+            onViewReports={() => navigation.getParent()?.navigate('BusinessReports')}
           />
         )}
       </Tab.Screen>
@@ -70,6 +72,8 @@ function MainTabsNavigator({ shopMeta }: { shopMeta: ShopMeta }) {
             showTabBar={false}
             onCreateInvoice={(payload) =>
               navigation.getParent()?.navigate('Invoice', {
+                saleId: payload.saleId,
+                invoiceNumber: payload.invoiceNumber,
                 totalAmount: payload.total,
                 paymentType: payload.paymentType,
               })
@@ -182,13 +186,10 @@ export function AppNavigator() {
           {({ navigation }) => (
             <ShopSetupScreen
               onBack={() => navigation.goBack()}
-              onSkip={() =>
-                navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] })
-              }
               onContinue={(data) => {
                 setLocalShopMeta({
-                  shopName: data.shopName || 'Al-Madina Kiryana',
-                  branchName: data.branchName || 'Main Branch',
+                  shopName: data.shopName,
+                  branchName: data.branchName,
                 });
                 navigation.navigate('InventoryImportBarcode', {
                   isOnboarding: true,
@@ -228,12 +229,14 @@ export function AppNavigator() {
         <Stack.Screen name="Invoice">
           {({ navigation, route }) => (
             <InvoiceScreen
+              saleId={route.params?.saleId}
               invoiceNumber={route.params?.invoiceNumber}
               totalAmount={route.params?.totalAmount}
               paymentType={route.params?.paymentType}
               onBack={() => navigation.goBack()}
               onReturnItem={() =>
                 navigation.navigate('ReturnExchange', {
+                  saleId: route.params?.saleId,
                   invoiceNumber: route.params?.invoiceNumber,
                 })
               }
@@ -245,6 +248,7 @@ export function AppNavigator() {
         <Stack.Screen name="ReturnExchange">
           {({ navigation, route }) => (
             <ReturnExchangeScreen
+              saleId={route.params?.saleId}
               invoiceNumber={route.params?.invoiceNumber}
               onBack={() => navigation.goBack()}
               onConfirmReturn={() => navigation.navigate('MainTabs')}

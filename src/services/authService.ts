@@ -47,6 +47,15 @@ export interface ShopItem {
   city: string | null;
 }
 
+export interface SessionRecord {
+  id: string;
+  deviceId: string | null;
+  platform: string;
+  ipAddress: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
 export const authService = {
   async login(identifier: string, password: string): Promise<AuthSessionResponse> {
     return apiClient.post<AuthSessionResponse>(
@@ -106,5 +115,13 @@ export const authService = {
 
   async listShops(): Promise<ShopItem[]> {
     return apiClient.get<ShopItem[]>('/shops');
+  },
+
+  async listSessions(): Promise<SessionRecord[]> {
+    return apiClient.get<SessionRecord[]>('/auth/sessions');
+  },
+
+  async revokeSession(sessionId: string): Promise<{ revoked: true }> {
+    return apiClient.delete<{ revoked: true }>(`/auth/sessions/${sessionId}`);
   },
 };

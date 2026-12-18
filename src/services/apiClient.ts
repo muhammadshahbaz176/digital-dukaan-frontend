@@ -147,12 +147,13 @@ class ApiClient {
       });
     } catch (err) {
       clearTimeout(timer);
-      throw new ApiError(
-        err instanceof Error ? err.message : 'Network request failed',
-        0,
-        undefined,
-        true,
-      );
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      const detail = isAbort
+        ? `Request timed out connecting to ${ENV.API_BASE_URL}. Ensure backend is running (and run "adb reverse tcp:3001 tcp:3001" for USB devices).`
+        : err instanceof Error
+          ? `${err.message} (${ENV.API_BASE_URL})`
+          : `Network request failed (${ENV.API_BASE_URL})`;
+      throw new ApiError(detail, 0, undefined, true);
     } finally {
       clearTimeout(timer);
     }

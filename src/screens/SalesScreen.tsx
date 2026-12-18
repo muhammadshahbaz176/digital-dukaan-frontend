@@ -1,5 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { NavigationContext } from '@react-navigation/native';
+import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
+  Modal,
   Pressable,
   ScrollView,
   StatusBar,
@@ -14,8 +16,10 @@ import { useOptionalAuth } from '../context/AuthContext';
 import {
   ApiError,
   catalogService,
+  khataService,
   offlineQueueService,
   salesService,
+  type CustomerRecord,
 } from '../services';
 import { palette, useTheme } from '../theme';
 import { formatPKR } from '../utils/formatters';
@@ -61,7 +65,16 @@ const POS_PRODUCTS: PosProduct[] = [
   },
 ];
 
-const CATEGORIES = ['All items', 'Tea & Dairy', 'Oil & Grains', 'Spices'];
+const DEMO_CATEGORIES = [
+  'All items',
+  'Tea & Dairy',
+  'Oil & Grains',
+  'Spices',
+  'Beverages',
+  'Snacks',
+  'Personal Care',
+  'Household',
+];
 
 export interface SalesScreenProps {
   shopName?: string;
@@ -86,41 +99,63 @@ export function SalesScreen({
 }: SalesScreenProps) {
   const { colors, isDark, radius, spacing } = useTheme();
   const auth = useOptionalAuth();
-  const [products, setProducts] = useState<PosProduct[]>(POS_PRODUCTS);
+  const navigation = useContext(NavigationContext);
+  const isLive = Boolean(auth?.isAuthenticated);
+  const [products, setProducts] = useState<PosProduct[]>(isLive ? [] : POS_PRODUCTS);
+  const [categories, setCategories] = useState<string[]>(
+    isLive ? ['All items'] : DEMO_CATEGORIES,
+  );
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All items');
   const [paymentType, setPaymentType] = useState<'Cash' | 'Udhaar' | 'Partial'>('Cash');
-  const [cart, setCart] = useState<Record<string, number>>({ '1': 2, '2': 1 });
+  const [cart, setCart] = useState<Record<string, number>>(isLive ? {} : { '1': 2, '2': 1 });
+  const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | undefined>(undefined);
+  const [showCustomerPicker, setShowCustomerPicker] = useState(false);
+  const [showProductDropdown, setShowProductDropdown] = useState(false);
+  const [dropdownSearch, setDropdownSearch] = useState('');
+  const [showDiscountInput, setShowDiscountInput] = useState(false);
+  const [discountInput, setDiscountInput] = useState('0');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadPosData = useCallback(async () => {
     if (!auth?.isAuthenticated) return;
-    void catalogService
-      .listInventory(1, 50)
-      .then((res) => {
-        if (res.items.length > 0) {
-          setProducts(
-            res.items.map((item) => {
-              const qty = Number(item.quantityOnHand);
-              const threshold = Number(item.lowStockThreshold);
-              return {
-                id: item.variantId,
-                name: `${item.productName}${item.variantName !== 'Default' ? ` (${item.variantName})` : ''}`,
-                price: Number(item.sellingPrice),
-                stockLabel: qty <= threshold ? `${qty} left` : `${qty} in stock`,
-                isLowStock: qty <= threshold,
-                category: 'All items',
-              };
-            }),
-          );
-          setCart({});
-        }
-      })
-      .catch(() => {
-        // Keep preview products if offline
-      });
+    setErrorMsg(null);
+    try {
+      const [res, custRes, catRes] = await Promise.all([
+        catalogService.listInventory(1, 50),
+        khataService.listCustomers(1, 50).catch(() => ({ items: [] })),
+        catalogService.listCategories().catch(() => []),
+      ]);
+      setProducts(
+        res.items.map((item) => {
+          const qty = Number(item.quantityOnHand);
+          const threshold = Number(item.lowStockThreshold);
+          return {
+            id: item.variantId,
+            name: `${item.productName}${item.variantName !== 'Default' ? ` (${item.variantName})` : ''}`,
+            price: Number(item.sellingPrice),
+            stockLabel: qty <= threshold ? `${qty} left` : `${qty} in stock`,
+            isLowStock: qty <= threshold,
+            category: 'All items',
+          };
+        }),
+      );
+      setCustomers(custRes.items);
+      setCategories(['All items', ...(Array.isArray(catRes) ? catRes.map((c) => c.name) : [])]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to load products');
+    }
   }, [auth?.isAuthenticated]);
+
+  useEffect(() => {
+    void loadPosData();
+    const unsubscribe = navigation?.addListener?.('focus', () => {
+      void loadPosData();
+    });
+    return unsubscribe;
+  }, [loadPosData, navigation]);
 
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
@@ -133,6 +168,8 @@ export function SalesScreen({
     });
   }, [products, search, selectedCategory]);
 
+  const discountAmount = Math.max(0, Number(discountInput) || 0);
+
   const { itemCount, totalAmount } = useMemo(() => {
     let count = 0;
     let total = 0;
@@ -141,8 +178,8 @@ export function SalesScreen({
       count += qty;
       total += qty * p.price;
     }
-    return { itemCount: count, totalAmount: total };
-  }, [cart, products]);
+    return { itemCount: count, totalAmount: Math.max(0, total - discountAmount) };
+  }, [cart, discountAmount, products]);
 
   const handleCheckout = async () => {
     setErrorMsg(null);
@@ -163,6 +200,8 @@ export function SalesScreen({
 
     const idempotencyKey = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const payload = {
+      customerId: selectedCustomerId,
+      discountAmount: discountAmount > 0 ? discountAmount : undefined,
       items: lineItems,
       payments:
         paymentType === 'Cash'
@@ -232,7 +271,8 @@ export function SalesScreen({
           <AppText variant="headlineMd" color="primary">
             New sale
           </AppText>
-          <View
+          <Pressable
+            onPress={() => setShowCustomerPicker((prev) => !prev)}
             style={[
               styles.customerPill,
               {
@@ -243,10 +283,65 @@ export function SalesScreen({
             ]}
           >
             <AppText variant="labelMd" color="primary">
-              👤 Walk-in Customer ⌄
+              👤 {customers.find((c) => c.id === selectedCustomerId)?.name ?? 'Walk-in Customer'} ⌄
             </AppText>
-          </View>
+          </Pressable>
         </View>
+
+        {showCustomerPicker ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
+            <View style={styles.paymentRow}>
+              <Pressable
+                onPress={() => {
+                  setSelectedCustomerId(undefined);
+                  setShowCustomerPicker(false);
+                }}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: !selectedCustomerId ? colors.primary : colors.surfaceContainer,
+                    borderColor: !selectedCustomerId ? colors.primary : colors.border,
+                    borderRadius: radius.full,
+                  },
+                ]}
+              >
+                <AppText
+                  variant="labelMd"
+                  style={{ color: !selectedCustomerId ? colors.onPrimary : colors.textPrimary }}
+                >
+                  Walk-in
+                </AppText>
+              </Pressable>
+              {customers.map((c) => {
+                const active = c.id === selectedCustomerId;
+                return (
+                  <Pressable
+                    key={c.id}
+                    onPress={() => {
+                      setSelectedCustomerId(c.id);
+                      setShowCustomerPicker(false);
+                    }}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active ? colors.primary : colors.surfaceContainer,
+                        borderColor: active ? colors.primary : colors.border,
+                        borderRadius: radius.full,
+                      },
+                    ]}
+                  >
+                    <AppText
+                      variant="labelMd"
+                      style={{ color: active ? colors.onPrimary : colors.textPrimary }}
+                    >
+                      {c.name}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </ScrollView>
+        ) : null}
 
         {/* Search + Barcode Scan */}
         <View style={[styles.searchRow, { marginTop: spacing.gutterMd }]}>
@@ -292,13 +387,36 @@ export function SalesScreen({
           </Pressable>
         </View>
 
+        {/* Product Dropdown Picker */}
+        <Pressable
+          onPress={() => setShowProductDropdown(true)}
+          accessibilityRole="button"
+          style={[
+            styles.dropdownTrigger,
+            {
+              backgroundColor: colors.surfaceContainer,
+              borderColor: colors.border,
+              borderRadius: radius.default,
+              minHeight: spacing.touchMin,
+              marginTop: spacing.gutterSm,
+            },
+          ]}
+        >
+          <AppText variant="bodyMd" color="primary">
+            📦 Select product from dropdown ({products.length})
+          </AppText>
+          <AppText variant="titleMd" color="secondary">
+            ⌄
+          </AppText>
+        </Pressable>
+
         {/* Category Filter Pills */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={[styles.chipRow, { marginTop: spacing.gutterMd }]}
         >
-          {CATEGORIES.map((cat) => {
+          {categories.map((cat) => {
             const active = cat === selectedCategory;
             return (
               <Pressable
@@ -324,90 +442,102 @@ export function SalesScreen({
           })}
         </ScrollView>
 
-        {/* Product List Card */}
+        {/* Cart Items Card */}
         <AppCard
           variant="outlined"
           padding={0}
           style={{ marginTop: spacing.gutterMd }}
         >
-          {filteredProducts.map((item, idx) => {
-            const qty = cart[item.id] ?? 0;
-            return (
-              <View
-                key={item.id}
-                style={[
-                  styles.productRow,
-                  {
-                    borderBottomWidth: idx < filteredProducts.length - 1 ? 1 : 0,
-                    borderBottomColor: colors.border,
-                  },
-                ]}
-              >
-                <View style={styles.flex1}>
-                  <AppText variant="titleMd" color="primary">
-                    {item.name}
+          {(() => {
+            const cartItems = filteredProducts.filter((item) => (cart[item.id] ?? 0) > 0);
+            if (cartItems.length === 0) {
+              return (
+                <View style={styles.productRow}>
+                  <AppText variant="bodyMd" color="secondary">
+                    No items in cart yet. Tap "Select product from dropdown" above to add items.
                   </AppText>
-                  <View style={styles.priceStockRow}>
-                    <AppText variant="labelLg" color="brand" tabularNums>
-                      {formatPKR(item.price)}
+                </View>
+              );
+            }
+            return cartItems.map((item, idx) => {
+              const qty = cart[item.id] ?? 0;
+              return (
+                <View
+                  key={item.id}
+                  style={[
+                    styles.productRow,
+                    {
+                      borderBottomWidth: idx < cartItems.length - 1 ? 1 : 0,
+                      borderBottomColor: colors.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.flex1}>
+                    <AppText variant="titleMd" color="primary">
+                      {item.name}
                     </AppText>
-                    {item.isLowStock ? (
-                      <AppBadge variant="partial" label={item.stockLabel} />
-                    ) : (
-                      <AppText variant="labelSm" color="secondary">
-                        {item.stockLabel}
+                    <View style={styles.priceStockRow}>
+                      <AppText variant="labelLg" color="brand" tabularNums>
+                        {formatPKR(item.price)}
                       </AppText>
-                    )}
+                      {item.isLowStock ? (
+                        <AppBadge variant="partial" label={item.stockLabel} />
+                      ) : (
+                        <AppText variant="labelSm" color="secondary">
+                          {item.stockLabel}
+                        </AppText>
+                      )}
+                    </View>
+                  </View>
+
+                  <View style={styles.stepper}>
+                    <Pressable
+                      onPress={() => updateQty(item.id, -1)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Decrease ${item.name}`}
+                      style={[
+                        styles.stepBtn,
+                        {
+                          backgroundColor: colors.surface,
+                          borderRadius: radius.default,
+                        },
+                      ]}
+                    >
+                      <AppText variant="titleMd" color="primary">
+                        −
+                      </AppText>
+                    </Pressable>
+
+                    <AppText
+                      variant="titleMd"
+                      color="primary"
+                      tabularNums
+                      style={styles.qtyText}
+                    >
+                      {qty}
+                    </AppText>
+
+                    <Pressable
+                      onPress={() => updateQty(item.id, 1)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Increase ${item.name}`}
+                      style={[
+                        styles.stepBtn,
+                        {
+                          backgroundColor: colors.primary,
+                          borderRadius: radius.default,
+                        },
+                      ]}
+                    >
+                      <AppText variant="titleMd" style={{ color: colors.onPrimary }}>
+                        +
+                      </AppText>
+                    </Pressable>
                   </View>
                 </View>
-
-                <View style={styles.stepper}>
-                  <Pressable
-                    onPress={() => updateQty(item.id, -1)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Decrease ${item.name}`}
-                    style={[
-                      styles.stepBtn,
-                      {
-                        backgroundColor: colors.surface,
-                        borderRadius: radius.default,
-                      },
-                    ]}
-                  >
-                    <AppText variant="titleMd" color="primary">
-                      −
-                    </AppText>
-                  </Pressable>
-
-                  <AppText
-                    variant="titleMd"
-                    color="primary"
-                    tabularNums
-                    style={styles.qtyText}
-                  >
-                    {qty}
-                  </AppText>
-
-                  <Pressable
-                    onPress={() => updateQty(item.id, 1)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Increase ${item.name}`}
-                    style={[
-                      styles.stepBtn,
-                      {
-                        backgroundColor: colors.primary,
-                        borderRadius: radius.default,
-                      },
-                    ]}
-                  >
-                    <AppText variant="titleMd" style={{ color: colors.onPrimary }}>
-                      +
-                    </AppText>
-                  </Pressable>
-                </View>
-              </View>
-            );
-          })}
+              );
+            });
+          })()}
         </AppCard>
 
         {/* Payment Type Card */}
@@ -416,10 +546,32 @@ export function SalesScreen({
             <AppText variant="labelLg" color="secondary">
               Payment type
             </AppText>
-            <AppText variant="labelMd" color="brand">
-              + Add discount
-            </AppText>
+            <Pressable onPress={() => setShowDiscountInput((prev) => !prev)}>
+              <AppText variant="labelMd" color="brand">
+                {discountAmount > 0 ? `Discount: ${formatPKR(discountAmount)}` : '+ Add discount'}
+              </AppText>
+            </Pressable>
           </View>
+
+          {showDiscountInput ? (
+            <TextInput
+              value={discountInput}
+              onChangeText={setDiscountInput}
+              keyboardType="numeric"
+              placeholder="Discount amount in Rs."
+              placeholderTextColor={colors.textSecondary}
+              style={{
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: radius.default,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                marginBottom: 10,
+                color: colors.textPrimary,
+                backgroundColor: colors.surface,
+              }}
+            />
+          ) : null}
 
           <View style={styles.paymentRow}>
             {(['Cash', 'Udhaar', 'Partial'] as const).map((type) => {
@@ -497,6 +649,145 @@ export function SalesScreen({
       {showTabBar ? (
         <BottomTabBar activeTab="Sales" onSelectTab={(tab) => onSelectTab?.(tab)} />
       ) : null}
+
+      {/* All Products Dropdown Modal */}
+      <Modal
+        visible={showProductDropdown}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowProductDropdown(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <AppCard variant="elevated" style={styles.modalCard}>
+            <View style={styles.titleRow}>
+              <AppText variant="titleLg" color="primary">
+                All products ({products.length})
+              </AppText>
+              <Pressable onPress={() => setShowProductDropdown(false)}>
+                <AppText variant="labelLg" color="brand">
+                  Done
+                </AppText>
+              </Pressable>
+            </View>
+
+            <View
+              style={[
+                styles.searchBox,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  borderRadius: radius.default,
+                  marginTop: 12,
+                  flex: 0,
+                },
+              ]}
+            >
+              <AppText variant="bodyMd" color="secondary" style={styles.searchIcon}>
+                🔍
+              </AppText>
+              <TextInput
+                value={dropdownSearch}
+                onChangeText={setDropdownSearch}
+                placeholder="Filter products..."
+                placeholderTextColor={colors.textSecondary}
+                style={[styles.searchInput, { color: colors.textPrimary }]}
+              />
+            </View>
+
+            <ScrollView style={styles.modalList} keyboardShouldPersistTaps="handled">
+              {products.length === 0 ? (
+                <AppText variant="bodyMd" color="secondary" style={{ paddingVertical: 16 }}>
+                  No products found in inventory yet.
+                </AppText>
+              ) : (
+                products
+                  .filter(
+                    (p) =>
+                      !dropdownSearch.trim() ||
+                      p.name.toLowerCase().includes(dropdownSearch.trim().toLowerCase()),
+                  )
+                  .map((p) => {
+                    const qtyInCart = cart[p.id] ?? 0;
+                    return (
+                      <View
+                        key={p.id}
+                        style={[
+                          styles.productRow,
+                          {
+                            borderBottomWidth: 1,
+                            borderBottomColor: colors.border,
+                            paddingHorizontal: 4,
+                          },
+                        ]}
+                      >
+                        <Pressable
+                          onPress={() => updateQty(p.id, 1)}
+                          style={styles.flex1}
+                        >
+                          <AppText variant="titleMd" color="primary">
+                            {p.name}
+                          </AppText>
+                          <AppText variant="labelSm" color="secondary" tabularNums>
+                            {formatPKR(p.price)} • {p.stockLabel}
+                          </AppText>
+                        </Pressable>
+
+                        {qtyInCart === 0 ? (
+                          <Pressable onPress={() => updateQty(p.id, 1)}>
+                            <AppBadge variant="neutral" label="+ Add" />
+                          </Pressable>
+                        ) : (
+                          <View style={styles.stepper}>
+                            <Pressable
+                              onPress={() => updateQty(p.id, -1)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Decrease ${p.name}`}
+                              style={[
+                                styles.stepBtn,
+                                {
+                                  backgroundColor: colors.surface,
+                                  borderRadius: radius.default,
+                                },
+                              ]}
+                            >
+                              <AppText variant="titleMd" color="primary">
+                                −
+                              </AppText>
+                            </Pressable>
+                            <AppText
+                              variant="titleMd"
+                              color="primary"
+                              tabularNums
+                              style={styles.qtyText}
+                            >
+                              {qtyInCart}
+                            </AppText>
+                            <Pressable
+                              onPress={() => updateQty(p.id, 1)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Increase ${p.name}`}
+                              style={[
+                                styles.stepBtn,
+                                {
+                                  backgroundColor: colors.primary,
+                                  borderRadius: radius.default,
+                                },
+                              ]}
+                            >
+                              <AppText variant="titleMd" style={{ color: colors.onPrimary }}>
+                                +
+                              </AppText>
+                            </Pressable>
+                          </View>
+                        )}
+                      </View>
+                    );
+                  })
+              )}
+            </ScrollView>
+          </AppCard>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -541,6 +832,26 @@ const styles = StyleSheet.create({
   scanBtn: {
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  dropdownTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    paddingHorizontal: 14,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'flex-end',
+    padding: 12,
+  },
+  modalCard: {
+    maxHeight: '75%',
+  },
+  modalList: {
+    marginTop: 8,
+    maxHeight: 340,
   },
   chipRow: {
     flexDirection: 'row',

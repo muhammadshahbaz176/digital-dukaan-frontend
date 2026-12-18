@@ -14,6 +14,11 @@ export interface InventoryStockItem {
   lowStockThreshold: string;
 }
 
+export interface CategoryRecord {
+  id: string;
+  name: string;
+}
+
 export interface PaginatedResponse<T> {
   items: T[];
   meta: {
@@ -40,6 +45,8 @@ export const catalogService = {
 
   async createProduct(input: {
     name: string;
+    sku?: string;
+    categoryId?: string;
     openingShopId?: string;
     variants: Array<{
       name: string;
@@ -51,6 +58,14 @@ export const catalogService = {
     }>;
   }) {
     return apiClient.post('/products', input);
+  },
+
+  async listCategories() {
+    return apiClient.get<CategoryRecord[]>('/categories');
+  },
+
+  async createCategory(name: string) {
+    return apiClient.post<CategoryRecord>('/categories', { name });
   },
 
   async lookupBarcode(barcode: string) {

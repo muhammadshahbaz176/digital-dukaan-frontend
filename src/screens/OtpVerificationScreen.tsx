@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { ScreenContainer } from '../components/layout/ScreenContainer';
 import { AppButton, AppCard, AppInput, AppText } from '../components/ui';
+import { authService } from '../services';
 import { useTheme } from '../theme';
 
 export interface OtpVerificationScreenProps {
@@ -16,7 +17,22 @@ export function OtpVerificationScreen({
   onVerified,
 }: OtpVerificationScreenProps) {
   const { spacing } = useTheme();
-  const [otp, setOtp] = useState('482910');
+  const [otp, setOtp] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleVerify = async () => {
+    setErrorMsg(null);
+    try {
+      setLoading(true);
+      await authService.verifyOtp(phone, otp.trim());
+      onVerified?.(otp.trim());
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Invalid or expired OTP');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <ScreenContainer scrollable>
@@ -58,12 +74,21 @@ export function OtpVerificationScreen({
           helperText="Code expires in 10 minutes"
         />
 
+        {errorMsg ? (
+          <AppText variant="labelMd" color="error" style={{ marginTop: spacing.gutterSm }}>
+            {errorMsg}
+          </AppText>
+        ) : null}
+
         <AppButton
           label="Verify & sign in →"
           variant="primary"
           fullWidth
+          loading={loading}
           disabled={otp.trim().length < 4}
-          onPress={() => onVerified?.(otp.trim())}
+          onPress={() => {
+            void handleVerify();
+          }}
           style={{ marginTop: spacing.gutterMd }}
         />
 

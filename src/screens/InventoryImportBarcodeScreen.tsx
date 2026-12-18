@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StatusBar, StyleSheet, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppBadge, AppButton, AppCard, AppText } from '../components/ui';
+import { AppBadge, AppButton, AppCard, AppInput, AppText } from '../components/ui';
+import { useOptionalAuth } from '../context/AuthContext';
+import { catalogService, financeService, safeStorage } from '../services';
 import { useTheme } from '../theme';
 
 export interface InventoryImportBarcodeScreenProps {
@@ -21,11 +23,47 @@ export function InventoryImportBarcodeScreen({
 }: InventoryImportBarcodeScreenProps) {
   const insets = useSafeAreaInsets();
   const { colors, isDark, radius, spacing } = useTheme();
+  const auth = useOptionalAuth();
   const [cameraScanEnabled, setCameraScanEnabled] = useState(true);
   const [usbBluetoothScanner, setUsbBluetoothScanner] = useState(false);
   const [selectedImportMode, setSelectedImportMode] = useState<'excel' | 'starter' | 'manual'>(
     'starter',
   );
+  const [barcodeInput, setBarcodeInput] = useState('');
+  const [barcodeStatus, setBarcodeStatus] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleTestBarcode = async () => {
+    if (!barcodeInput.trim()) return;
+    setBarcodeStatus('Checking...');
+    try {
+      const res = await catalogService.lookupBarcode(barcodeInput.trim());
+      setBarcodeStatus(res ? 'Found product in catalog!' : 'Not found in catalog');
+    } catch (err) {
+      setBarcodeStatus(err instanceof Error ? err.message : 'Lookup failed');
+    }
+  };
+
+  const handleApplyAndFinish = async () => {
+    await safeStorage.setItem(
+      '@digital_dukaan/scanner_prefs',
+      JSON.stringify({ cameraScanEnabled, usbBluetoothScanner }),
+    );
+    if (auth?.isAuthenticated && (selectedImportMode === 'starter' || selectedImportMode === 'excel')) {
+      try {
+        setSubmitting(true);
+        await financeService.createImport(
+          'products',
+          selectedImportMode === 'starter' ? 'pk-kiryana-starter.csv' : 'bulk-products.csv',
+        );
+      } catch {
+        // Non-blocking during onboarding/setup
+      } finally {
+        setSubmitting(false);
+      }
+    }
+    onFinish?.();
+  };
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -220,6 +258,27 @@ export function InventoryImportBarcodeScreen({
               trackColor={{ false: colors.border, true: colors.primary }}
             />
           </View>
+
+          {auth?.isAuthenticated ? (
+            <View style={{ marginTop: 12, gap: 8 }}>
+              <AppInput
+                label="Test Barcode Lookup"
+                value={barcodeInput}
+                onChangeText={setBarcodeInput}
+                placeholder="Enter EAN / barcode number"
+              />
+              <AppButton
+                label="Lookup Barcode"
+                variant="secondary"
+                onPress={() => void handleTestBarcode()}
+              />
+              {barcodeStatus ? (
+                <AppText variant="labelSm" color="secondary">
+                  {barcodeStatus}
+                </AppText>
+              ) : null}
+            </View>
+          ) : null}
         </AppCard>
 
         {onAddManualProduct ? (
@@ -245,10 +304,17 @@ export function InventoryImportBarcodeScreen({
         ]}
       >
         <AppButton
-          label={isOnboarding ? 'Finish & Open Dashboard →' : 'Apply Import & Settings'}
+          label={
+            submitting
+              ? 'Applying...'
+              : isOnboarding
+                ? 'Finish & Open Dashboard →'
+                : 'Apply Import & Settings'
+          }
           variant="primary"
           fullWidth
-          onPress={onFinish}
+          disabled={submitting}
+          onPress={() => void handleApplyAndFinish()}
         />
       </View>
     </View>

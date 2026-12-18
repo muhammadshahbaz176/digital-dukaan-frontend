@@ -17,6 +17,7 @@ interface PersistedSession {
   shopId: string | null;
   shopName: string;
   branchName: string;
+  businessCategory?: string;
 }
 
 export interface AuthContextValue {
@@ -27,6 +28,7 @@ export interface AuthContextValue {
   shopId: string | null;
   shopName: string;
   branchName: string;
+  businessCategory: string;
   signInWithPassword: (identifier: string, password: string) => Promise<void>;
   registerBusiness: (input: {
     fullName: string;
@@ -121,7 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const applyAuthResponse = useCallback(
-    async (res: AuthSessionResponse) => {
+    async (res: AuthSessionResponse, categoryOverride?: string) => {
       apiClient.setCredentials({
         accessToken: res.accessToken,
         refreshToken: res.refreshToken,
@@ -129,23 +131,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       let tenantId = res.tenant?.id ?? null;
       let shopId = res.shop?.id ?? null;
-      let shopName = res.tenant?.name ?? 'Al-Madina Kiryana';
-      let branchName = res.shop?.name ?? 'Saddar Branch';
+      let shopName = res.tenant?.name ?? 'My Shop';
+      let branchName = res.shop?.name ?? 'Main Branch';
+      let businessCategory = categoryOverride ?? 'general';
 
-      if (!tenantId) {
+      try {
         const tenants = await authService.listTenants();
-        const firstTenant = tenants[0];
-        if (firstTenant) {
-          tenantId = firstTenant.tenantId;
-          shopName = firstTenant.name;
-          apiClient.setCredentials({ tenantId });
-          const shops = await authService.listShops();
-          const firstShop = shops[0];
-          if (firstShop) {
-            shopId = firstShop.id;
-            branchName = firstShop.name;
+        const matched = tenants.find((t) => t.tenantId === tenantId) ?? tenants[0];
+        if (matched) {
+          businessCategory = categoryOverride ?? matched.businessCategory ?? 'general';
+          if (!tenantId) {
+            tenantId = matched.tenantId;
+            shopName = matched.name;
+            apiClient.setCredentials({ tenantId });
+            const shops = await authService.listShops();
+            const firstShop = shops[0];
+            if (firstShop) {
+              shopId = firstShop.id;
+              branchName = firstShop.name;
+            }
           }
         }
+      } catch {
+        // Keep defaults if offline
       }
 
       await persistSession({
@@ -156,6 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         shopId,
         shopName,
         branchName,
+        businessCategory,
       });
     },
     [persistSession],
@@ -180,7 +189,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       shopName?: string;
     }) => {
       const res = await authService.register(input);
-      await applyAuthResponse(res);
+      await applyAuthResponse(res, input.businessCategory);
     },
     [applyAuthResponse],
   );
@@ -201,8 +210,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user: session?.user ?? null,
       tenantId: session?.tenantId ?? null,
       shopId: session?.shopId ?? null,
-      shopName: session?.shopName ?? 'Al-Madina Kiryana',
-      branchName: session?.branchName ?? 'Saddar Branch',
+      shopName: session?.shopName ?? 'My Shop',
+      branchName: session?.branchName ?? 'Main Branch',
+      businessCategory: session?.businessCategory ?? 'general',
       signInWithPassword,
       registerBusiness,
       signOut,

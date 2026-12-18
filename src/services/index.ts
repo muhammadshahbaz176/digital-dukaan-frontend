@@ -1,11 +1,24 @@
 export { apiClient, ApiError } from './apiClient';
-export { authService, type AuthSessionResponse, type AuthUser, type ShopItem } from './authService';
-export { catalogService, type InventoryStockItem, type PaginatedResponse } from './catalogService';
+export {
+  authService,
+  type AuthSessionResponse,
+  type AuthUser,
+  type SessionRecord,
+  type ShopItem,
+} from './authService';
+export {
+  catalogService,
+  type CategoryRecord,
+  type InventoryStockItem,
+  type PaginatedResponse,
+} from './catalogService';
 export {
   financeService,
   type CashAccountRecord,
   type EmployeeRecord,
   type ExpenseRecord,
+  type ImportJobRecord,
+  type PurchaseRecord,
   type RoleRecord,
 } from './financeService';
 export {
@@ -13,9 +26,12 @@ export {
   reportsService,
   type CustomerLedgerEntry,
   type CustomerRecord,
+  type DailySalesReportRow,
   type DashboardReport,
+  type ExpenseCategoryReportRow,
+  type InventoryReportRow,
   type SupplierRecord,
 } from './khataService';
 export { offlineQueueService, type QueuedOfflineOperation } from './offlineQueue';
-export { salesService, type SaleRecord } from './salesService';
+export { salesService, type SaleDetailsResponse, type SaleRecord } from './salesService';
 export { safeStorage } from './storage';

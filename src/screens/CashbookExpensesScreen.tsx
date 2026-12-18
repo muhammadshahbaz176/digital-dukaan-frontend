@@ -42,7 +42,13 @@ export function CashbookExpensesScreen({ onBack }: CashbookExpensesScreenProps) 
   const insets = useSafeAreaInsets();
   const { colors, isDark, radius, spacing } = useTheme();
   const auth = useOptionalAuth();
-  const [entries, setEntries] = useState(ENTRIES);
+  const isLive = Boolean(auth?.isAuthenticated);
+  const [entries, setEntries] = useState(isLive ? [] : ENTRIES);
+  const [cashAccountId, setCashAccountId] = useState<string | null>(null);
+  const [closingCash, setClosingCash] = useState<number>(isLive ? 0 : 49600);
+  const [cashInModal, setCashInModal] = useState(false);
+  const [cashInAmount, setCashInAmount] = useState('');
+  const [cashInNotes, setCashInNotes] = useState('');
   const [expenseModal, setExpenseModal] = useState(false);
   const [expTitle, setExpTitle] = useState('');
   const [expAmount, setExpAmount] = useState('');
@@ -51,25 +57,70 @@ export function CashbookExpensesScreen({ onBack }: CashbookExpensesScreenProps) 
   const loadExpenses = useCallback(async () => {
     if (!auth?.isAuthenticated) return;
     try {
-      const res = await financeService.listExpenses(1, 30);
-      if (res.items.length > 0) {
-        setEntries(
-          res.items.map((e) => ({
-            id: e.id,
-            title: e.title,
-            meta: `${e.paymentMethod} • ${formatDisplayDate(e.expenseDate)}`,
-            amount: -Number(e.amount),
-          })),
-        );
+      const [expRes, accounts] = await Promise.all([
+        financeService.listExpenses(1, 30),
+        financeService.listCashAccounts().catch(() => []),
+      ]);
+      setEntries(
+        expRes.items.map((e) => ({
+          id: e.id,
+          title: e.title,
+          meta: `${e.paymentMethod} • ${formatDisplayDate(e.expenseDate)}`,
+          amount: -Number(e.amount),
+        })),
+      );
+      if (accounts[0]) {
+        setCashAccountId(accounts[0].id);
+        setClosingCash(accounts.reduce((sum, a) => sum + Number(a.currentBalance), 0));
+      } else {
+        setClosingCash(0);
       }
     } catch {
-      // Keep fallback data if offline
+      // Keep current list if offline
     }
   }, [auth?.isAuthenticated]);
 
   useEffect(() => {
     void loadExpenses();
   }, [loadExpenses]);
+
+  const handleCashIn = async () => {
+    const amt = Number(cashInAmount);
+    if (!Number.isFinite(amt) || amt <= 0) return;
+    try {
+      setSaving(true);
+      if (auth?.isAuthenticated) {
+        let acctId = cashAccountId;
+        if (!acctId) {
+          const created = await financeService.createCashAccount('Main Cash Drawer');
+          acctId = created.id;
+          setCashAccountId(acctId);
+        }
+        await financeService.createCashTransaction({
+          cashAccountId: acctId,
+          direction: 'in',
+          amount: amt,
+          notes: cashInNotes.trim() || 'Day-end / Counter Cash In',
+        });
+        await loadExpenses();
+      } else {
+        setEntries((prev) => [
+          {
+            id: String(Date.now()),
+            title: cashInNotes.trim() || 'Cash In',
+            meta: 'Today',
+            amount: amt,
+          },
+          ...prev,
+        ]);
+      }
+      setCashInAmount('');
+      setCashInNotes('');
+      setCashInModal(false);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleAddExpense = async () => {
     const amt = Number(expAmount);
@@ -92,6 +143,18 @@ export function CashbookExpensesScreen({ onBack }: CashbookExpensesScreenProps) 
       setSaving(false);
     }
   };
+
+  const totalCashIn = isLive
+    ? entries.filter((e) => e.amount > 0).reduce((s, e) => s + e.amount, 0)
+    : 42450;
+  const totalExpenses = isLive
+    ? entries.filter((e) => e.amount < 0).reduce((s, e) => s + Math.abs(e.amount), 0)
+    : 4850;
+  const todayStr = new Date().toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -124,7 +187,7 @@ export function CashbookExpensesScreen({ onBack }: CashbookExpensesScreenProps) 
             Cashbook & Expenses
           </AppText>
           <AppText variant="labelSm" color="secondary">
-            Today • 02 Dec 2026
+            Today • {isLive ? todayStr : '02 Dec 2026'}
           </AppText>
         </View>
 
@@ -161,7 +224,7 @@ export function CashbookExpensesScreen({ onBack }: CashbookExpensesScreenProps) 
               ]}
             >
               <AppText variant="labelSm" tabularNums style={{ color: palette.primary95 }}>
-                Opening: {formatPKR(12000)}
+                {isLive ? 'Drawer Live' : `Opening: ${formatPKR(12000)}`}
               </AppText>
             </View>
           </View>
@@ -171,7 +234,7 @@ export function CashbookExpensesScreen({ onBack }: CashbookExpensesScreenProps) 
             tabularNums
             style={[styles.heroAmount, { marginVertical: spacing.gutterSm }]}
           >
-            {formatPKR(49600)}
+            {formatPKR(closingCash)}
           </AppText>
 
           <View style={styles.dividerLine} />
@@ -182,7 +245,7 @@ export function CashbookExpensesScreen({ onBack }: CashbookExpensesScreenProps) 
                 Total Cash In
               </AppText>
               <AppText variant="titleMd" tabularNums style={{ color: palette.primary90, marginTop: 2 }}>
-                + {formatPKR(42450)}
+                + {formatPKR(totalCashIn)}
               </AppText>
             </View>
 
@@ -191,7 +254,7 @@ export function CashbookExpensesScreen({ onBack }: CashbookExpensesScreenProps) 
                 Cash Out / Expenses
               </AppText>
               <AppText variant="titleMd" tabularNums style={{ color: '#FF9E9D', marginTop: 2 }}>
-                - {formatPKR(4850)}
+                - {formatPKR(totalExpenses)}
               </AppText>
             </View>
           </View>
@@ -199,7 +262,12 @@ export function CashbookExpensesScreen({ onBack }: CashbookExpensesScreenProps) 
 
         {/* Action Row */}
         <View style={[styles.actionRow, { marginTop: spacing.gutterMd }]}>
-          <AppButton label="+  Cash In" variant="primary" style={styles.flex1} />
+          <AppButton
+            label="+  Cash In"
+            variant="primary"
+            onPress={() => setCashInModal(true)}
+            style={styles.flex1}
+          />
           <AppButton
             label="−  Add expense"
             variant="secondary"
@@ -259,6 +327,48 @@ export function CashbookExpensesScreen({ onBack }: CashbookExpensesScreenProps) 
           })}
         </AppCard>
       </ScrollView>
+
+      <Modal visible={cashInModal} transparent animationType="slide">
+        <View style={styles.modalBackdrop}>
+          <AppCard variant="elevated">
+            <AppText variant="titleLg" color="primary">
+              Record Cash In
+            </AppText>
+            <AppInput
+              label="Amount (PKR)"
+              value={cashInAmount}
+              onChangeText={setCashInAmount}
+              keyboardType="numeric"
+              placeholder="e.g. 15000"
+              containerStyle={{ marginTop: 12 }}
+            />
+            <AppInput
+              label="Notes (Optional)"
+              value={cashInNotes}
+              onChangeText={setCashInNotes}
+              placeholder="e.g. Day-end counter cash"
+              containerStyle={{ marginTop: 12 }}
+            />
+            <View style={[styles.modalBtns, { marginTop: 16 }]}>
+              <AppButton
+                label="Cancel"
+                variant="secondary"
+                onPress={() => setCashInModal(false)}
+                style={styles.flex1}
+              />
+              <AppButton
+                label="Save cash in"
+                variant="primary"
+                loading={saving}
+                onPress={() => {
+                  void handleCashIn();
+                }}
+                style={styles.flex1}
+              />
+            </View>
+          </AppCard>
+        </View>
+      </Modal>
 
       <Modal visible={expenseModal} transparent animationType="slide">
         <View style={styles.modalBackdrop}>

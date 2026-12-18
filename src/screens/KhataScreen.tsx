@@ -112,10 +112,11 @@ export function KhataScreen({
 }: KhataScreenProps) {
   const { colors, isDark, radius, spacing } = useTheme();
   const auth = useOptionalAuth();
+  const isLive = Boolean(auth?.isAuthenticated);
   const [segment, setSegment] = useState<'Customers' | 'Suppliers'>('Customers');
   const [search, setSearch] = useState('');
-  const [customers, setCustomers] = useState<KhataParty[]>(CUSTOMERS);
-  const [suppliers, setSuppliers] = useState<KhataParty[]>(SUPPLIERS);
+  const [customers, setCustomers] = useState<KhataParty[]>(isLive ? [] : CUSTOMERS);
+  const [suppliers, setSuppliers] = useState<KhataParty[]>(isLive ? [] : SUPPLIERS);
   const [modalVisible, setModalVisible] = useState(false);
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');

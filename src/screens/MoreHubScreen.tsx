@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { BottomTabBar, type MainTab } from '../components/layout/BottomTabBar';
 import { ShopTopBar } from '../components/layout/ShopTopBar';
 import { AppCard, AppListItem, AppText } from '../components/ui';
+import { useOptionalAuth } from '../context/AuthContext';
+import { authService, financeService } from '../services';
 import { palette, useTheme } from '../theme';
 
 export interface MoreHubScreenProps {
@@ -29,9 +31,32 @@ export function MoreHubScreen({
   onOpenSettingsSync,
 }: MoreHubScreenProps) {
   const { colors, isDark, radius, spacing } = useTheme();
+  const auth = useOptionalAuth();
+  const isLive = Boolean(auth?.isAuthenticated);
   const [experienceMode, setExperienceMode] = useState<'Simple Mode' | 'Advanced Mode'>(
     'Simple Mode',
   );
+  const [branchCount, setBranchCount] = useState<number>(isLive ? 1 : 2);
+  const [staffCount, setStaffCount] = useState<number>(isLive ? 1 : 3);
+
+  useEffect(() => {
+    if (!auth?.isAuthenticated) return;
+    void Promise.all([
+      authService.listShops().catch(() => []),
+      financeService.listEmployees().catch(() => []),
+    ]).then(([shops, emps]) => {
+      if (shops.length > 0) setBranchCount(shops.length);
+      if (emps.length > 0) setStaffCount(emps.length);
+    });
+  }, [auth?.isAuthenticated]);
+
+  const ownerFullName = auth?.user?.fullName || (isLive ? 'Shop Owner' : 'Tariq Mahmood');
+  const initials = ownerFullName
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('');
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -64,16 +89,16 @@ export function MoreHubScreen({
             ]}
           >
             <AppText variant="titleMd" style={{ color: palette.white }}>
-              TM
+              {initials || 'DD'}
             </AppText>
           </View>
 
           <View style={styles.flex1}>
             <AppText variant="titleMd" style={{ color: palette.white }}>
-              Tariq Mahmood
+              {ownerFullName}
             </AppText>
             <AppText variant="labelSm" style={{ color: palette.primary90, marginTop: 2 }}>
-              Owner • 2 Active Branches
+              Owner • {branchCount} {branchCount === 1 ? 'Active Branch' : 'Active Branches'}
             </AppText>
           </View>
 
@@ -193,7 +218,7 @@ export function MoreHubScreen({
         <AppCard variant="outlined" padding={0}>
           <AppListItem
             title="Employees & Permissions"
-            subtitle="3 staff members • Roles & devices"
+            subtitle={`${staffCount} ${staffCount === 1 ? 'staff member' : 'staff members'} • Roles & devices`}
             leading={
               <View style={[styles.menuIcon, { backgroundColor: colors.surfaceContainerHigh, borderRadius: radius.default }]}>
                 <AppText variant="titleMd">👥</AppText>

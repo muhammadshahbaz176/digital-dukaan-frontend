@@ -90,6 +90,26 @@ export const khataService = {
   },
 };
 
+export interface DailySalesReportRow {
+  day: string;
+  saleCount: number;
+  totalSales: string;
+  totalCollected: string;
+  totalCredit: string;
+}
+
+export interface InventoryReportRow {
+  skuCount: number;
+  totalUnits: string;
+  stockValuation: string;
+}
+
+export interface ExpenseCategoryReportRow {
+  category: string;
+  count: number;
+  total: string;
+}
+
 export const reportsService = {
   async getDashboard(): Promise<DashboardReport> {
     return apiClient.get<DashboardReport>('/reports/dashboard');
@@ -103,5 +123,23 @@ export const reportsService = {
       operatingExpenses: string;
       netProfit: string;
     }>('/reports/profit');
+  },
+
+  async getSalesReport(from?: string, to?: string) {
+    const params = new URLSearchParams();
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    const qs = params.toString();
+    return apiClient.get<DailySalesReportRow[]>(
+      qs ? `/reports/sales?${qs}` : '/reports/sales',
+    );
+  },
+
+  async getInventoryReport() {
+    return apiClient.get<InventoryReportRow[]>('/reports/inventory');
+  },
+
+  async getExpensesReport() {
+    return apiClient.get<ExpenseCategoryReportRow[]>('/reports/expenses');
   },
 };

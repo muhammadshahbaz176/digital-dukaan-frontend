@@ -53,6 +53,8 @@ export interface HomeDashboardScreenProps {
   onQuickNewSale?: () => void;
   onQuickAddProduct?: () => void;
   onQuickKhata?: () => void;
+  onQuickExpense?: () => void;
+  onViewReports?: () => void;
 }
 
 export function HomeDashboardScreen({
@@ -63,28 +65,59 @@ export function HomeDashboardScreen({
   onQuickNewSale,
   onQuickAddProduct,
   onQuickKhata,
+  onQuickExpense,
+  onViewReports,
 }: HomeDashboardScreenProps) {
   const { colors, isDark, radius, spacing } = useTheme();
   const auth = useOptionalAuth();
   const [simpleMode, setSimpleMode] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [dashboard, setDashboard] = useState<DashboardReport | null>(null);
-  const [grossProfit, setGrossProfit] = useState<string>('9420');
+  const [grossProfit, setGrossProfit] = useState<string>('0');
   const [recentSales, setRecentSales] = useState<SaleRecord[] | null>(null);
+  const [weeklyTrend, setWeeklyTrend] = useState<Array<{ day: string; heightPct: number; isToday?: boolean }>>(
+    SALES_TREND,
+  );
+  const [weeklyTotal, setWeeklyTotal] = useState<number>(294500);
 
   const loadDashboard = useCallback(async () => {
     if (!auth?.isAuthenticated) return;
     try {
-      const [dash, profit, sales] = await Promise.all([
+      const weekAgo = new Date();
+      weekAgo.setDate(weekAgo.getDate() - 6);
+      const [dash, profit, sales, dailyReport] = await Promise.all([
         reportsService.getDashboard(),
         reportsService.getProfit(),
         salesService.listSales(1, 5),
+        reportsService.getSalesReport(weekAgo.toISOString()).catch(() => []),
       ]);
       setDashboard(dash);
       setGrossProfit(profit.grossProfit);
       setRecentSales(sales.items);
+
+      const total7d = dailyReport.reduce((acc, r) => acc + Number(r.totalSales), 0);
+      setWeeklyTotal(total7d);
+      const maxDay = Math.max(...dailyReport.map((r) => Number(r.totalSales)), 1);
+      const todayKey = new Date().toDateString();
+      const bars = Array.from({ length: 7 }).map((_, i) => {
+        const d = new Date();
+        d.setDate(d.getDate() - (6 - i));
+        const match = dailyReport.find(
+          (r) => new Date(r.day).toDateString() === d.toDateString(),
+        );
+        const amt = match ? Number(match.totalSales) : 0;
+        const isToday = d.toDateString() === todayKey;
+        return {
+          day: isToday
+            ? 'Today'
+            : d.toLocaleDateString('en-US', { weekday: 'short' }),
+          heightPct: amt > 0 ? Math.max(12, Math.round((amt / maxDay) * 100)) : 8,
+          isToday,
+        };
+      });
+      setWeeklyTrend(bars);
     } catch {
-      // Keep fallback data if offline
+      // Keep current values if offline
     }
   }, [auth?.isAuthenticated]);
 
@@ -98,11 +131,12 @@ export function HomeDashboardScreen({
     setRefreshing(false);
   };
 
-  const displaySales = dashboard ? Number(dashboard.totalRevenue) : 48650;
-  const displayProfit = dashboard ? Number(grossProfit) : 9420;
-  const displayReceivables = dashboard ? Number(dashboard.totalReceivables) : 32800;
-  const displayPayables = dashboard ? Number(dashboard.totalPayables) : 18500;
-  const lowStockCount = dashboard ? dashboard.lowStockItemsCount : 3;
+  const isLive = Boolean(auth?.isAuthenticated);
+  const displaySales = isLive ? Number(dashboard?.totalRevenue ?? 0) : 48650;
+  const displayProfit = isLive ? Number(grossProfit) : 9420;
+  const displayReceivables = isLive ? Number(dashboard?.totalReceivables ?? 0) : 32800;
+  const displayPayables = isLive ? Number(dashboard?.totalPayables ?? 0) : 18500;
+  const lowStockCount = isLive ? (dashboard?.lowStockItemsCount ?? 0) : 3;
   const ownerName = auth?.user?.fullName?.split(' ')[0] ?? 'Tariq';
 
   return (
@@ -172,7 +206,9 @@ export function HomeDashboardScreen({
               {formatPKR(displayProfit)}
             </AppText>
             <AppText variant="labelSm" color="secondary">
-              19.4% margin
+              {isLive
+                ? `${displaySales > 0 ? ((displayProfit / displaySales) * 100).toFixed(1) : '0.0'}% margin`
+                : '19.4% margin'}
             </AppText>
           </AppCard>
 
@@ -208,7 +244,7 @@ export function HomeDashboardScreen({
             { label: 'New sale', icon: '🧾', primary: true, onPress: onQuickNewSale },
             { label: 'Add stock', icon: '＋', primary: false, onPress: onQuickAddProduct },
             { label: 'Khata in', icon: '📒', primary: false, onPress: onQuickKhata },
-            { label: 'Expense', icon: '💸', primary: false, onPress: undefined },
+            { label: 'Expense', icon: '💸', primary: false, onPress: onQuickExpense },
           ].map((action) => (
             <Pressable
               key={action.label}
@@ -271,16 +307,18 @@ export function HomeDashboardScreen({
                 7-day sales trend
               </AppText>
               <AppText variant="bodyMd" color="secondary" tabularNums>
-                Weekly total: {formatPKR(294500)}
+                Weekly total: {formatPKR(isLive ? weeklyTotal : 294500)}
               </AppText>
             </View>
-            <AppText variant="labelMd" color="brand">
-              View report
-            </AppText>
+            <Pressable onPress={onViewReports}>
+              <AppText variant="labelMd" color="brand">
+                View report
+              </AppText>
+            </Pressable>
           </View>
 
           <View style={styles.chartArea}>
-            {SALES_TREND.map((bar) => (
+            {(isLive ? weeklyTrend : SALES_TREND).map((bar) => (
               <View key={bar.day} style={styles.barColumn}>
                 <View style={styles.barTrack}>
                   <View
@@ -319,8 +357,14 @@ export function HomeDashboardScreen({
         </View>
 
         <AppCard variant="outlined" padding={0}>
-          {(recentSales && recentSales.length > 0
-            ? recentSales.map((s) => ({
+          {isLive && (recentSales ?? []).length === 0 ? (
+            <View style={styles.txRow}>
+              <AppText variant="bodyMd" color="secondary">
+                No sales recorded yet. Tap "New sale" above to create your first invoice.
+              </AppText>
+            </View>
+          ) : (isLive
+            ? (recentSales ?? []).map((s) => ({
                 id: s.id,
                 customer: s.invoiceNumber,
                 meta: `${formatDisplayDate(s.createdAt)} • ${s.status}`,

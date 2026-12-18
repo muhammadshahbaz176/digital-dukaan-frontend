@@ -2,10 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppBadge, AppButton, AppCard, AppListItem, AppText } from '../components/ui';
-import { offlineQueueService } from '../services';
+import { useOptionalAuth } from '../context/AuthContext';
+import { financeService, offlineQueueService, type QueuedOfflineOperation } from '../services';
 import { useTheme } from '../theme';
 
-const EMPLOYEES = [
+const DEMO_EMPLOYEES = [
   {
     name: 'Tariq Mahmood',
     meta: 'Samsung A54 • Full access',
@@ -39,19 +40,42 @@ export function SettingsSyncScreen({
 }: SettingsSyncScreenProps) {
   const insets = useSafeAreaInsets();
   const { colors, isDark, spacing, toggleTheme } = useTheme();
-  const [pendingCount, setPendingCount] = useState(0);
+  const auth = useOptionalAuth();
+  const isLive = Boolean(auth?.isAuthenticated);
+  const [queue, setQueue] = useState<QueuedOfflineOperation[]>([]);
+  const [showQueue, setShowQueue] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [employees, setEmployees] = useState<
+    Array<{ name: string; meta: string; role: string; variant: 'paid' | 'neutral' }>
+  >(isLive ? [] : DEMO_EMPLOYEES);
+
+  const pendingCount = queue.length;
 
   useEffect(() => {
-    void offlineQueueService.getQueue().then((q) => setPendingCount(q.length));
-  }, []);
+    void offlineQueueService.getQueue().then((q) => setQueue(q));
+    if (auth?.isAuthenticated) {
+      void financeService
+        .listEmployees()
+        .then((list) => {
+          setEmployees(
+            list.map((emp) => ({
+              name: emp.fullName,
+              meta: emp.phone ?? emp.email ?? emp.status,
+              role: emp.role.name,
+              variant: emp.status === 'active' ? ('paid' as const) : ('neutral' as const),
+            })),
+          );
+        })
+        .catch(() => {});
+    }
+  }, [auth?.isAuthenticated]);
 
   const handleSyncNow = async () => {
     try {
       setSyncing(true);
       await offlineQueueService.syncNow();
       const updated = await offlineQueueService.getQueue();
-      setPendingCount(updated.length);
+      setQueue(updated);
     } catch {
       // Keep queued items intact if still offline
     } finally {
@@ -130,8 +154,27 @@ export function SettingsSyncScreen({
               }}
               style={styles.flex1}
             />
-            <AppButton label="View queue" variant="secondary" />
+            <AppButton
+              label={showQueue ? 'Hide queue' : 'View queue'}
+              variant="secondary"
+              onPress={() => setShowQueue((prev) => !prev)}
+            />
           </View>
+          {showQueue ? (
+            <View style={{ marginTop: 12, gap: 6 }}>
+              {queue.length === 0 ? (
+                <AppText variant="labelSm" color="secondary">
+                  Queue is empty.
+                </AppText>
+              ) : (
+                queue.map((op) => (
+                  <AppText key={op.operationId} variant="labelSm" color="secondary">
+                    • {op.entityType.toUpperCase()} ({new Date(op.createdAt).toLocaleTimeString()})
+                  </AppText>
+                ))
+              )}
+            </View>
+          ) : null}
         </AppCard>
 
         {/* Employees & Roles */}
@@ -147,16 +190,24 @@ export function SettingsSyncScreen({
         </View>
 
         <AppCard variant="outlined" padding={0}>
-          {EMPLOYEES.map((emp, idx) => (
+          {employees.length === 0 ? (
             <AppListItem
-              key={emp.name}
-              title={emp.name}
-              subtitle={emp.meta}
-              trailing={<AppBadge variant={emp.variant} label={emp.role} />}
+              title="No employees added yet"
+              subtitle="Tap Manage / + Invite to add staff"
               onPress={onOpenEmployees}
-              showDivider={idx < EMPLOYEES.length - 1}
             />
-          ))}
+          ) : (
+            employees.map((emp, idx) => (
+              <AppListItem
+                key={`${emp.name}-${idx}`}
+                title={emp.name}
+                subtitle={emp.meta}
+                trailing={<AppBadge variant={emp.variant} label={emp.role} />}
+                onPress={onOpenEmployees}
+                showDivider={idx < employees.length - 1}
+              />
+            ))
+          )}
         </AppCard>
 
         {/* Preferences */}

@@ -1,11 +1,14 @@
-import React from 'react';
-import { Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Pressable, ScrollView, Share, StatusBar, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppBadge, AppButton, AppCard, AppText } from '../components/ui';
+import { useOptionalAuth } from '../context/AuthContext';
+import { salesService, type SaleDetailsResponse } from '../services';
 import { useTheme } from '../theme';
 import { formatPKR } from '../utils/formatters';
 
 export interface InvoiceScreenProps {
+  saleId?: string;
   invoiceNumber?: string;
   totalAmount?: number;
   paymentType?: string;
@@ -15,6 +18,7 @@ export interface InvoiceScreenProps {
 }
 
 export function InvoiceScreen({
+  saleId,
   invoiceNumber = 'INV-1042',
   totalAmount = 5650,
   paymentType = 'Cash',
@@ -24,6 +28,59 @@ export function InvoiceScreen({
 }: InvoiceScreenProps) {
   const insets = useSafeAreaInsets();
   const { colors, isDark, radius, spacing } = useTheme();
+  const auth = useOptionalAuth();
+  const [details, setDetails] = useState<SaleDetailsResponse | null>(null);
+
+  useEffect(() => {
+    if (!auth?.isAuthenticated || !saleId) return;
+    void salesService
+      .getInvoice(saleId)
+      .then((res) => setDetails(res))
+      .catch(() => {
+        // Fallback to route params if offline
+      });
+  }, [auth?.isAuthenticated, saleId]);
+
+  const displayInvoice = details?.sale.invoiceNumber ?? invoiceNumber;
+  const displayTotal = details ? Number(details.sale.totalAmount) : totalAmount;
+  const displaySubtotal = details?.sale.subtotal ? Number(details.sale.subtotal) : displayTotal;
+  const displayDiscount = details?.sale.discountAmount ? Number(details.sale.discountAmount) : 0;
+  const displayPaid = details ? Number(details.sale.paidAmount) : totalAmount;
+  const displayShop = auth?.shopName || 'Al-Madina Kiryana';
+  const displayBranch = auth?.branchName || 'Main Branch';
+  const displayDate = details?.sale.createdAt
+    ? new Date(details.sale.createdAt).toLocaleString()
+    : 'Just now';
+
+  const lineItems = details?.items ?? [
+    {
+      id: 'demo-1',
+      variantId: 'demo-1',
+      productNameSnapshot: 'Sale Items',
+      quantity: '1',
+      unitPrice: String(displayTotal),
+      discountAmount: '0',
+      lineTotal: String(displayTotal),
+    },
+  ];
+
+  const handleShareReceipt = async () => {
+    const lines = lineItems.map(
+      (item) =>
+        `• ${item.productNameSnapshot} (${Number(item.quantity)} × ${formatPKR(Number(item.unitPrice))}) = ${formatPKR(Number(item.lineTotal))}`,
+    );
+    const message = [
+      `${displayShop} (${displayBranch})`,
+      `Invoice: #${displayInvoice}`,
+      `Date: ${displayDate}`,
+      '----------------',
+      ...lines,
+      '----------------',
+      `Total: ${formatPKR(displayTotal)}`,
+      `Paid (${paymentType}): ${formatPKR(displayPaid)}`,
+    ].join('\n');
+    await Share.share({ message }).catch(() => {});
+  };
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -53,14 +110,17 @@ export function InvoiceScreen({
 
         <View style={styles.flex1}>
           <AppText variant="titleLg" color="primary">
-            Invoice #{invoiceNumber}
+            Invoice #{displayInvoice}
           </AppText>
           <AppText variant="labelSm" color="secondary">
-            02 Dec 2026 • 2:15 PM
+            {displayDate}
           </AppText>
         </View>
 
-        <AppBadge variant="paid" label="Paid" />
+        <AppBadge
+          variant={details?.sale.status === 'credit' ? 'udhaar' : details?.sale.status === 'partially_paid' ? 'partial' : 'paid'}
+          label={details?.sale.status === 'credit' ? 'Udhaar' : details?.sale.status === 'partially_paid' ? 'Partial' : 'Paid'}
+        />
       </View>
 
       <ScrollView
@@ -99,7 +159,7 @@ export function InvoiceScreen({
               Sale completed
             </AppText>
             <AppText variant="bodyMd" style={{ color: colors.onPrimaryContainer, marginTop: 2 }}>
-              {formatPKR(totalAmount)} received in {paymentType} • Stock updated
+              {formatPKR(displayPaid)} received in {paymentType} • Stock updated
             </AppText>
           </View>
         </View>
@@ -109,48 +169,35 @@ export function InvoiceScreen({
           <View style={styles.rowBetween}>
             <View style={styles.flex1}>
               <AppText variant="titleMd" color="primary">
-                Al-Madina Kiryana
+                {displayShop}
               </AppText>
               <AppText variant="labelSm" color="secondary" style={{ marginTop: 2 }}>
-                Saddar Main Branch • Walk-in Customer
+                {displayBranch} • Walk-in Customer
               </AppText>
             </View>
             <AppText variant="monoMd" color="secondary">
-              #1042
+              #{displayInvoice}
             </AppText>
           </View>
 
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-
-          <View style={styles.lineItem}>
-            <View style={styles.flex1}>
-              <AppText variant="titleMd" color="primary">
-                Tapal Danedar 900g
-              </AppText>
-              <AppText variant="labelSm" color="secondary" tabularNums>
-                2 × Rs. 1,450
-              </AppText>
-            </View>
-            <AppText variant="titleMd" color="primary" tabularNums>
-              {formatPKR(2900)}
-            </AppText>
-          </View>
-
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-
-          <View style={styles.lineItem}>
-            <View style={styles.flex1}>
-              <AppText variant="titleMd" color="primary">
-                Dalda Cooking Oil 5L
-              </AppText>
-              <AppText variant="labelSm" color="secondary" tabularNums>
-                1 × Rs. 2,750
-              </AppText>
-            </View>
-            <AppText variant="titleMd" color="primary" tabularNums>
-              {formatPKR(2750)}
-            </AppText>
-          </View>
+          {lineItems.map((item) => (
+            <React.Fragment key={item.id}>
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
+              <View style={styles.lineItem}>
+                <View style={styles.flex1}>
+                  <AppText variant="titleMd" color="primary">
+                    {item.productNameSnapshot}
+                  </AppText>
+                  <AppText variant="labelSm" color="secondary" tabularNums>
+                    {Number(item.quantity)} × {formatPKR(Number(item.unitPrice))}
+                  </AppText>
+                </View>
+                <AppText variant="titleMd" color="primary" tabularNums>
+                  {formatPKR(Number(item.lineTotal))}
+                </AppText>
+              </View>
+            </React.Fragment>
+          ))}
 
           <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
@@ -159,7 +206,7 @@ export function InvoiceScreen({
               Subtotal
             </AppText>
             <AppText variant="bodyMd" color="primary" tabularNums>
-              {formatPKR(totalAmount)}
+              {formatPKR(displaySubtotal)}
             </AppText>
           </View>
           <View style={[styles.summaryRow, { marginTop: 6 }]}>
@@ -167,15 +214,15 @@ export function InvoiceScreen({
               Discount
             </AppText>
             <AppText variant="bodyMd" color="primary" tabularNums>
-              Rs. 0
+              {formatPKR(displayDiscount)}
             </AppText>
           </View>
           <View style={[styles.summaryRow, { marginTop: 10 }]}>
             <AppText variant="titleMd" color="primary">
-              Total paid ({paymentType})
+              Total ({paymentType})
             </AppText>
             <AppText variant="titleLg" color="brand" tabularNums>
-              {formatPKR(totalAmount)}
+              {formatPKR(displayTotal)}
             </AppText>
           </View>
         </AppCard>
@@ -191,6 +238,7 @@ export function InvoiceScreen({
           <AppButton
             label="🖨  Print slip"
             variant="secondary"
+            onPress={() => void handleShareReceipt()}
             style={styles.flex1}
           />
         </View>
@@ -217,6 +265,7 @@ export function InvoiceScreen({
         <AppButton
           label="WhatsApp"
           variant="primary"
+          onPress={() => void handleShareReceipt()}
           style={styles.flex1}
         />
       </View>

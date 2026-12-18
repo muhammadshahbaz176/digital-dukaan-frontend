@@ -25,8 +25,8 @@ export function WelcomeScreen({
   const insets = useSafeAreaInsets();
   const { colors, radius, spacing } = useTheme();
   const [language, setLanguage] = useState<'en' | 'ur'>('en');
-  const [authMode, setAuthMode] = useState<'otp' | 'password'>('otp');
-  const [phone, setPhone] = useState('300 4128950');
+  const [authMode, setAuthMode] = useState<'otp' | 'password'>('password');
+  const [phone, setPhone] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);

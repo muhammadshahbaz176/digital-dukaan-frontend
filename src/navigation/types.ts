@@ -16,11 +16,13 @@ export type RootStackParamList = {
   InventoryImportBarcode: { isOnboarding?: boolean } | undefined;
   MainTabs: undefined;
   Invoice: {
+    saleId?: string;
     invoiceNumber?: string;
     totalAmount?: number;
     paymentType?: string;
   };
   ReturnExchange: {
+    saleId?: string;
     invoiceNumber?: string;
   };
   AddProduct: undefined;
